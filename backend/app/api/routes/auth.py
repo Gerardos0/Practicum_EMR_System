@@ -72,6 +72,8 @@ def _rate_limit_login(ip: str | None) -> None:
         bucket.append(now)
 
 
+# Classroom login only. Patient portal accounts are seeded for demos but cannot
+# use /auth/login while portal signup/UI stays closed.
 ACCOUNT_ROLES = ("instructor", "student", "admin")
 
 
