@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
-import { Alert, Box, Button, Paper, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from "@mui/material";
+import { Alert, Box, Button, MenuItem, Paper, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from "@mui/material";
+import { listPatients } from "../../api/patients";
 import { downloadChartTime, downloadGrades, getActivity, getCourse, saveGradingGuide, uploadGradingGuide } from "../../api/courses";
 import { useSession } from "../auth/useSession";
 import { can } from "../../utils/permissions";
@@ -35,6 +36,22 @@ export default function TeachingPage() {
     () => getActivity(courseId, activeRole, start, end),
     [courseId, activeRole, start, end],
   );
+  // Grade export picks a case from the charts assigned in this course (one entry per case).
+  const assigned = useAsync(() => listPatients(activeRole, courseId), [activeRole, courseId]);
+  const caseOptions = (() => {
+    const byKey = new Map<string, { key: string; label: string; names: string[]; students: number }>();
+    for (const row of assigned.data ?? []) {
+      const p = row.patient;
+      if (p.mode !== "assessment" || !p.caseTemplateId) continue;
+      const name = `${p.lastName}, ${p.firstName}`;
+      const entry = byKey.get(p.caseTemplateId) ?? { key: p.caseTemplateId, label: "", names: [] as string[], students: 0 };
+      if (!entry.names.includes(name)) entry.names.push(name);
+      entry.label = entry.names.join(" / ");
+      entry.students += 1;
+      byKey.set(p.caseTemplateId, entry);
+    }
+    return [...byKey.values()].sort((a, b) => a.label.localeCompare(b.label));
+  })();
   const canUpload = can(activeRole, "case:author") || can(activeRole, "course:manage_access");
 
   return (
@@ -85,7 +102,17 @@ export default function TeachingPage() {
       </Paper>
       <Paper sx={{ p: 2.5, borderRadius: "16px" }}>
         <Typography component="h2" variant="h6" sx={{ mb: 1.5 }}>Grade export</Typography>
-        <TextField label="Case key" value={caseKey} onChange={(e) => setCaseKey(e.target.value)} helperText="The case key from the case you assigned." sx={{ mr: 1, mb: 1 }} />
+        <TextField
+          select label="Case" value={caseKey} onChange={(e) => setCaseKey(e.target.value)}
+          helperText={caseOptions.length ? "One row per student who has this case." : "No cases are assigned in this course yet."}
+          sx={{ mr: 1, mb: 1, minWidth: 280 }}
+        >
+          {caseOptions.map((option) => (
+            <MenuItem key={option.key} value={option.key}>
+              {option.label} ({option.students} {option.students === 1 ? "student" : "students"})
+            </MenuItem>
+          ))}
+        </TextField>
         <Button variant="contained" disabled={!caseKey.trim()} onClick={async () => {
           setError("");
           try { await downloadGrades(courseId, activeRole, caseKey.trim()); }

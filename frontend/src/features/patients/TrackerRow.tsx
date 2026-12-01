@@ -37,8 +37,8 @@ export default function TrackerRow({
   return (
     <CensusRow
       initials={initials}
-      title={`${p.lastName}, ${p.firstName}`}
-      meta={`${p.ageYears}y ${sex} · ${assignmentLabel(p, isStudent ? undefined : row.ownerName, isStudent)}${phase ? ` · ${phase}` : ""}${abnormal ? " · Abnormal results" : ""}`}
+      title={`${p.lastName}, ${p.firstName}${!isStudent && row.ownerName ? ` · ${row.ownerName}` : ""}`}
+      meta={`${p.ageYears}y ${sex} · ${assignmentLabel(p, isStudent || !row.ownerName ? undefined : "Assigned case", isStudent)}${phase ? ` · ${phase}` : ""}${abnormal ? " · Abnormal results" : ""}`}
       primary={primary ?? visitLine(p)}
       secondary={secondary ?? (p.chiefComplaint || "No chief complaint")}
       highlight={abnormal}
@@ -62,7 +62,7 @@ export default function TrackerRow({
               Reset
             </Button>
           )}
-          {p.mode === "assessment" && canAssign && row.patient.ownerId && onUnassign && (
+          {p.mode === "assessment" && canAssign && row.patient.ownerId && onUnassign && row.latestNote?.status !== "cosigned" && (
             <Button size="small" color="inherit" onClick={onUnassign} sx={{ display: "none", [WIDE]: { display: "inline-flex" } }}>
               Remove
             </Button>

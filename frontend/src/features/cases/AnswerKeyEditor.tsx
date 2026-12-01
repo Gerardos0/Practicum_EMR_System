@@ -102,7 +102,7 @@ export default function AnswerKeyEditor({ role, caseId }: { role: Role; caseId: 
       <Box>
         <Typography component="h2" variant="h6">Answer key</Typography>
         <Typography variant="body2" color="text.secondary">
-          Expected diagnoses, in the order a strong note would list them. Students never receive this.
+          Expected diagnoses, in the order a strong note would list them. Students see this only if you release it after co-signing their note.
         </Typography>
       </Box>
       {error && <Alert severity="error">{error}</Alert>}

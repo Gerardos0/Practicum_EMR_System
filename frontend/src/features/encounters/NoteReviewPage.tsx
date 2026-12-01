@@ -3,7 +3,7 @@ import {
   Alert, Box, Button, Divider, LinearProgress, Paper, Stack, TextField, Typography,
 } from "@mui/material";
 import { useNavigate, useParams } from "react-router-dom";
-import { addCorrection, commentOnNote, cosignNote, getNote, returnNote } from "../../api/notes";
+import { addCorrection, commentOnNote, cosignNote, getNote, returnNote, saveScores } from "../../api/notes";
 import { getPatient } from "../../api/patients";
 import { getChartGradingGuide } from "../../api/cases";
 import { useSession } from "../auth/useSession";
@@ -23,7 +23,7 @@ import Addenda from "./components/Addenda";
 import CourseRubricPanel from "./components/CourseRubricPanel";
 import AnswerKeyPanel from "./components/AnswerKeyPanel";
 import { templateName } from "./noteTemplates";
-import ScoreForm from "./components/ScoreForm";
+import ScoreForm, { type ScoreDraft } from "./components/ScoreForm";
 import TriggersPanel from "./components/TriggersPanel";
 
 export default function NoteReviewPage() {
@@ -33,6 +33,7 @@ export default function NoteReviewPage() {
   const [comment, setComment] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [scoreDraft, setScoreDraft] = useState<ScoreDraft | null>(null);
 
   const load = useAsync(async () => {
     const note = await getNote(activeRole, noteId);
@@ -63,6 +64,8 @@ export default function NoteReviewPage() {
     setBusy(true);
     setError("");
     try {
+      // Scores typed but not saved go out with the co-sign, so they are never lost.
+      if (kind === "cosign" && scoreDraft) await saveScores(activeRole, note.id, scoreDraft);
       const updated = kind === "cosign"
         ? await cosignNote(activeRole, note.id, comment)
         : await returnNote(activeRole, note.id, comment);
@@ -138,7 +141,7 @@ export default function NoteReviewPage() {
         <Paper sx={{ p: 2.5, position: { lg: "sticky" }, top: { lg: 88 }, gridColumn: { md: "2", lg: "2" } }}>
           <AnswerKeyPanel role={activeRole} patientId={patient.id} />
           <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1 }}>
-            The answer key is shared by this case's instructors. Students never see it.
+            The answer key is shared by this case's instructors. Students see it only if you release it after co-sign.
           </Typography>
           <TriggersPanel role={activeRole} patientId={patient.id} />
         </Paper>
@@ -154,6 +157,16 @@ export default function NoteReviewPage() {
               <Box sx={{ mt: 2 }}><FeedbackThread items={note.feedback} /></Box>
             )}
 
+            {canReview && (pending || note.status === "cosigned") && (
+              <ScoreForm
+                key={(guide.data?.criteria ?? []).map((item) => item.id).join()}
+                role={activeRole}
+                note={note}
+                guide={guide.data}
+                onSaved={(updated) => load.setData({ note: updated, patient })}
+                onDraftChange={setScoreDraft}
+              />
+            )}
             {canReview && pending && (
               <Stack spacing={1.5} sx={{ mt: 2 }}>
                 {error && <Alert severity="error">{error}</Alert>}
@@ -172,15 +185,6 @@ export default function NoteReviewPage() {
                   The signed note stays as written. Return asks the student for an addendum. Co-sign accepts it.
                 </Typography>
               </Stack>
-            )}
-            {canReview && (pending || note.status === "cosigned") && (
-              <ScoreForm
-                key={(guide.data?.criteria ?? []).map((item) => item.id).join()}
-                role={activeRole}
-                note={note}
-                guide={guide.data}
-                onSaved={(updated) => load.setData({ note: updated, patient })}
-              />
             )}
           </Paper>
 
