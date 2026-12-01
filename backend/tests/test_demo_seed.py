@@ -58,3 +58,30 @@ async def test_reset_clears_people_and_charts_but_keeps_reference_data(db_sessio
     assert await db_session.scalar(select(func.count()).select_from(User)) == 0
     assert await db_session.scalar(select(func.count()).select_from(SimLabRoom)) > 0
     assert await db_session.scalar(select(func.count()).select_from(Permission)) > 0
+
+
+@pytest.mark.asyncio
+async def test_clarissa_has_two_graded_assignments_and_one_open(db_session):
+    from app.models.clinical import ClinicalNote
+
+    clarissa = await db_session.scalar(select(User).where(User.email == "clarissa.dominguez@miners.utep.edu"))
+    charts = (await db_session.scalars(
+        select(Patient).where(Patient.owner_id == clarissa.id, Patient.deleted_at.is_(None))
+    )).all()
+    assert sorted(row.mrn for row in charts) == ["TR-10030-CD", "TR-10057-CD", "TR-10112-CD"]
+    for chart in charts:
+        notes = (await db_session.scalars(
+            select(ClinicalNote).where(
+                ClinicalNote.patient_id == chart.id,
+                ClinicalNote.author_id == clarissa.id,
+                ClinicalNote.archived.is_(False),
+            )
+        )).all()
+        if chart.mrn == "TR-10057-CD":
+            assert notes == []
+            assert chart.encounter_status == "In progress"
+        else:
+            assert [note.status for note in notes] == ["cosigned"]
+            assert len(notes[0].rubric_scores["criteria"]) == 5
+            assert notes[0].rubric_scores["overall_feedback"]
+            assert chart.encounter_status == "Checked out"
