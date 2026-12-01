@@ -4,7 +4,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import type { PatientRow } from "../../api/patients";
 import { useSession } from "../auth/useSession";
 import { can } from "../../utils/permissions";
-import { utep } from "../../theme/tokens";
+import { simulation, utep } from "../../theme/tokens";
 import CountTabs from "../../components/CountTabs";
 import EmptyState from "../../components/EmptyState";
 import { SimulationBadge } from "../../components/SimulationMode";
@@ -152,7 +152,11 @@ export default function PharmacyWorklist({ rows, query, onAssign, onReset, onUna
                       <Box
                         component="tr"
                         onClick={() => setPicked(patient.id)}
-                        sx={{ bgcolor: open ? utep.orangeSoft : "#fff", cursor: "pointer" }}
+                        sx={{
+                          bgcolor: patient.mode === "simulation" ? simulation.soft : open ? utep.orangeSoft : "#fff",
+                          cursor: "pointer",
+                          ...(patient.mode === "simulation" && { "& > td:first-of-type": { boxShadow: `inset 4px 0 0 ${simulation.red}` } }),
+                        }}
                       >
                         <Box component="td">{placeLabel(patient) || "—"}</Box>
                         <Box component="td">
@@ -161,7 +165,7 @@ export default function PharmacyWorklist({ rows, query, onAssign, onReset, onUna
                             {patient.lastName}, {patient.firstName}
                           </Typography>
                           <Typography variant="body2" color="text.secondary">
-                            {row.ownerName || patient.practiceLabel || "Unassigned"}
+                            {patient.mode === "simulation" ? (patient.viewerStation ? `Simulation · you are the ${patient.viewerStation}` : "Simulation") : (row.ownerName || patient.practiceLabel || "Unassigned")}
                           </Typography>
                         </Box>
                         <Box component="td">{diagnosis}</Box>
