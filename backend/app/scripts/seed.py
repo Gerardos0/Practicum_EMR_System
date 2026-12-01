@@ -2016,6 +2016,39 @@ async def _retire_clutter(db) -> None:
     await db.flush()
 
 
+# The demo shows one practice case in the pharmacy course (Rosa Villalobos), next to each
+# student's assigned cases. The other pharmacy practice charts stay in the database for
+# tests and can be restored by clearing deleted_at.
+DEMO_HIDDEN_PRACTICE = ("TR-20003", "TR-20004", "TR-20005")
+# One unclear dose on the practice case, so the Dose flags tile has something real to show.
+DEMO_FLAGGED_MED = {
+    "name": "Potassium chloride ER", "dose": "10", "route": "PO", "frequency": "Once daily",
+    "indication": "Low potassium on hydrochlorothiazide", "adherence": "Bottle label says 10, no unit written",
+}
+
+
+async def _demo_practice(db) -> None:
+    """Hide the extra pharmacy practice charts and plant one dose flag on Rosa's chart."""
+    from app.services.dose_check import check_dose
+
+    when = datetime.now(timezone.utc)
+    for row in (await db.scalars(
+        select(Patient).where(
+            Patient.mrn.in_(DEMO_HIDDEN_PRACTICE), Patient.mode == "practice", Patient.deleted_at.is_(None)
+        )
+    )).all():
+        row.deleted_at = when
+    rosa = await db.scalar(
+        select(Patient).where(Patient.mrn == "TR-20001", Patient.mode == "practice", Patient.deleted_at.is_(None))
+        .options(selectinload(Patient.medications))
+    )
+    if rosa is not None and not any(med.name == DEMO_FLAGGED_MED["name"] for med in rosa.medications):
+        rosa.medications.append(Medication(
+            **DEMO_FLAGGED_MED, flags=check_dose(DEMO_FLAGGED_MED["dose"], DEMO_FLAGGED_MED["name"]),
+        ))
+    await db.flush()
+
+
 async def _clarissa_work(db, reviewer: User) -> None:
     clarissa = await _user_by_email(db, CLARISSA)
     pharmacy = await db.scalar(select(Discipline).where(Discipline.code == "pharmacy"))
@@ -2343,6 +2376,7 @@ async def ensure_live_demo() -> None:
         await _simulations(db, gerardo)
         await _clarissa_work(db, gerardo)
         await _retire_clutter(db)
+        await _demo_practice(db)
         if already is None and noah is not None:
             await _deactivate_demo(db, noah, phar, student, gerardo)
         await db.commit()

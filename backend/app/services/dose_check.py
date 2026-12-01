@@ -24,6 +24,8 @@ def check_dose(dose: str, drug_name: str) -> list[dict[str, str]]:
     text = (dose or "").strip()
     if not text:
         return [{"code": "missing_unit", "message": "Enter a dose with a number and a unit, such as 10 mg."}]
+    if "/" in text:
+        return _check_combination(text)
     match = _DOSE.match(text)
     if match is None:
         return [{"code": "missing_unit", "message": "Enter the dose as a number and a unit, such as 10 mg or 10,000 mg."}]
@@ -70,6 +72,40 @@ def check_text(text: str, drug_names: list[str]) -> list[dict[str, str]]:
                 seen.add(key)
                 found.append(flag)
     return found
+
+
+_UNIT_ONLY = re.compile(r"^\s*[A-Za-zμµ]+\s*$")
+
+
+def _check_combination(text: str) -> list[dict[str, str]]:
+    """Combination products and concentrations: 49/51 mg, 160/4.5 mcg, 35 mcg/0.25 mg, 5 mg/mL.
+
+    Each part is a number with an optional unit (or a bare unit after the slash). One unit for
+    the whole dose is enough. Teaching ranges are per ingredient, so only the extreme check runs.
+    """
+    parts = text.split("/")
+    units: list[str] = []
+    amounts: list[tuple[float, str]] = []
+    for index, part in enumerate(parts):
+        match = _DOSE.match(part)
+        if match is not None:
+            unit = (match.group(2) or "").lower().replace("µ", "u").replace("μ", "u")
+            amounts.append((float(match.group(1).replace(",", "")), unit))
+            if unit:
+                units.append(unit)
+        elif index > 0 and _UNIT_ONLY.match(part):
+            units.append(part.strip().lower())
+        else:
+            return [{"code": "missing_unit", "message": "Enter the dose as a number and a unit, such as 10 mg or 10,000 mg."}]
+    if not units:
+        return [{"code": "missing_unit", "message": "Add a unit so the dose can be checked."}]
+    shared = units[-1]
+    if any((unit or shared) in {"", "mg"} and amount >= 10000 for amount, unit in amounts):
+        return [{
+            "code": "dose_extreme",
+            "message": "This dose is far above the usual single dose. Check the number and the unit.",
+        }]
+    return []
 
 
 def _reference_mg(drug_name: str) -> float | None:
