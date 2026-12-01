@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Box, Button, LinearProgress } from "@mui/material";
 import AssignmentOutlined from "@mui/icons-material/AssignmentOutlined";
-import PeopleAltOutlined from "@mui/icons-material/PeopleAltOutlined";
 import ReplayOutlined from "@mui/icons-material/ReplayOutlined";
 import ScienceOutlined from "@mui/icons-material/ScienceOutlined";
 import { useNavigate } from "react-router-dom";
@@ -19,6 +18,8 @@ import TrackerRow from "../patients/TrackerRow";
 import { Panel, StatCard, StatGrid } from "./components/DashboardParts";
 import { DAY_MS, patientName, since } from "./dashboardFormat";
 import { visitStatusLabel } from "../patients/tracker";
+import { rowsInScope } from "../patients/boardLists";
+import { isSimulationNote } from "../simulation/scope";
 import { actionLabel } from "../admin/auditLabels";
 const listSx = { listStyle: "none", m: 0, p: 0, containerType: "inline-size" } as const;
 
@@ -33,14 +34,14 @@ export default function InstructorDashboard() {
 
   if (patients.loading && !patients.data) return <LinearProgress />;
 
-  const rows = patients.data ?? [];
-  const items = queue.data ?? [];
+  // Class work only. Simulation patients and notes are on the Simulation page.
+  const rows = rowsInScope(patients.data ?? [], "class");
+  const items = (queue.data ?? []).filter((q) => !isSimulationNote(q));
 
   const pending = items.filter((q) => q.note.status === "pending_review");
   const returned = items.filter((q) => q.note.status === "returned");
   const stale = pending.filter((q) => now - new Date(q.note.updatedAt).getTime() >= DAY_MS);
   const flagged = rows.filter((r) => r.patient.labs.some((l) => l.flag));
-  const inClinic = rows.filter((r) => r.patient.mode === "simulation" && (r.patient.status.encounter === "Checked in" || r.patient.status.encounter === "Roomed" || r.patient.status.encounter === "In progress"));
   const recent = (audit.data ?? []).slice(0, 8);
   const flaggedRows = flagged.slice(0, 8);
   const riskStudents = risk.data?.students.slice(0, 12) ?? [];
@@ -78,15 +79,6 @@ export default function InstructorDashboard() {
           to="/review?status=returned"
           icon={<ReplayOutlined fontSize="small" />}
         />
-        {rows.some((r) => r.patient.mode === "simulation") && (
-          <StatCard
-            label="Simulation patients in clinic"
-            value={inClinic.length}
-            tone="navySoft"
-            to="/patients?list=room"
-            icon={<PeopleAltOutlined fontSize="small" />}
-          />
-        )}
         <StatCard
           label="Flagged labs"
           value={flagged.length}
@@ -111,7 +103,6 @@ export default function InstructorDashboard() {
                   primary="Waiting for review"
                   secondary={since(q.note.updatedAt, now)}
                   onOpen={() => navigate(`/review/${q.note.id}`)}
-                  simulation={q.note.mode === "simulation" || q.patient.mode === "simulation"}
                   ariaLabel={`Review note by ${q.note.authorName}`}
                   actions={(
                     <Button size="small" variant="contained" color="secondary" onClick={() => navigate(`/review/${q.note.id}`)}>

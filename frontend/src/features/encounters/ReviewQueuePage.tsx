@@ -16,6 +16,9 @@ import CensusRow from "../../components/CensusRow";
 import { nameInitials } from "../../components/census";
 import { templateName } from "./noteTemplates";
 import type { NoteStatus } from "../../types";
+import type { WorkScope } from "../patients/boardLists";
+import { isSimulationNote } from "../simulation/scope";
+import { simulation } from "../../theme/tokens";
 
 const FILTERS: { id: NoteStatus | "all"; label: string }[] = [
   { id: "pending_review", label: "Needs review" },
@@ -31,8 +34,13 @@ function tabFromSearch(value: string | null): NoteStatus | "all" {
   return "pending_review";
 }
 
-export default function ReviewQueuePage() {
-  usePageHeading("Review queue");
+interface Props {
+  /** Class notes (the default) or simulation notes on the Simulation page. */
+  scope?: WorkScope;
+}
+
+export default function ReviewQueuePage({ scope = "class" }: Props) {
+  usePageHeading(scope === "simulation" ? null : "Review queue");
   const navigate = useNavigate();
   const location = useLocation();
   const [params, setParams] = useSearchParams();
@@ -52,7 +60,9 @@ export default function ReviewQueuePage() {
     navigate(".", { replace: true, state: null });
   }, [incoming, navigate]);
 
-  const rows = (queue.data ?? []).filter((q) => QUEUE_STATUSES.has(q.note.status));
+  const rows = (queue.data ?? [])
+    .filter((q) => QUEUE_STATUSES.has(q.note.status))
+    .filter((q) => isSimulationNote(q) === (scope === "simulation"));
   const items = rows.filter((q) => filter === "all" || q.note.status === filter);
   const count = (s: NoteStatus | "all") =>
     s === "all" ? rows.length : rows.filter((q) => q.note.status === s).length;
@@ -62,20 +72,26 @@ export default function ReviewQueuePage() {
   return (
     <Box>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        Assessment notes routed to you. Scores you save stay on the note. Students do not see them.
+        {scope === "simulation"
+          ? "Notes students wrote during a simulation. Class assignments are in the Review queue."
+          : "Assessment notes routed to you. Simulation notes are on the Simulation page. Scores you save stay on the note."}
       </Typography>
 
       {flash && (
         <Alert severity="success" onClose={() => setFlash("")} sx={{ mb: 2 }}>{flash}</Alert>
       )}
 
-      <Paper sx={{ overflow: "hidden", borderRadius: "16px" }}>
+      <Paper sx={{ overflow: "hidden", borderRadius: "16px", ...(scope === "simulation" && { border: `2px solid ${simulation.red}` }) }}>
         <CountTabs
-          ariaLabel="Review status"
+          ariaLabel={scope === "simulation" ? "Simulation note status" : "Review status"}
           idPrefix="review-tab"
           panelId="review-panel"
           value={filter}
-          onChange={(id) => setParams({ status: id }, { replace: true })}
+          onChange={(id) => {
+            const next = new URLSearchParams(params);
+            next.set("status", id);
+            setParams(next, { replace: true });
+          }}
           tabs={FILTERS.map((item) => ({ id: item.id, label: item.label, count: count(item.id) }))}
         />
         <Box role="tabpanel" id="review-panel" aria-labelledby={`review-tab-${filter}`} sx={{ bgcolor: "#fff" }}>

@@ -115,8 +115,8 @@ export default function PatientChartPage() {
     <Box>
       <Box sx={{ mb: 2 }}>
         <BackLink
-          to={activeRole === "admin" ? "/admin" : "/patients"}
-          label={activeRole === "admin" ? "Return to administration" : "Return to patients"}
+          to={activeRole === "admin" ? "/admin" : p.mode === "simulation" ? "/simulation" : "/patients"}
+          label={activeRole === "admin" ? "Return to administration" : p.mode === "simulation" ? "Return to simulation" : "Return to patients"}
         />
       </Box>
 

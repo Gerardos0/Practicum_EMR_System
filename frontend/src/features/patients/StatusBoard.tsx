@@ -5,9 +5,10 @@ import { useSession } from "../auth/useSession";
 import { can } from "../../utils/permissions";
 import CountTabs from "../../components/CountTabs";
 import EmptyState from "../../components/EmptyState";
-import { byPatientName, byRoom, isAssignedTo, isCheckedIn, isInRoom, isWaitingRoom } from "./tracker";
+import { boardLists, pickList, type WorkScope } from "./boardLists";
 import TrackerRow from "./TrackerRow";
 import { patientChartPath } from "./simulation";
+import { simulation } from "../../theme/tokens";
 
 interface Props {
   rows: PatientRow[];
@@ -15,92 +16,39 @@ interface Props {
   onAssign: () => void;
   onReset: (row: PatientRow) => void;
   onUnassign: (row: PatientRow) => void;
-  /** Show the sim waiting / checked in / room tabs. Off when the course has no simulation patients. */
-  hasSimulation?: boolean;
+  /** Class work or simulation. The two never share a list. */
+  scope?: WorkScope;
 }
 
-type BoardList = "mine" | "all" | "checked" | "room" | "waiting";
-
-const LISTS: BoardList[] = ["mine", "all", "waiting", "checked", "room"];
-
-function parseList(value: string | null): BoardList | undefined {
-  return LISTS.find((id) => id === value);
-}
-
-export default function StatusBoard({ rows, query, onAssign, onReset, onUnassign, hasSimulation }: Props) {
+export default function StatusBoard({ rows, query, onAssign, onReset, onUnassign, scope = "class" }: Props) {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const { user, activeRole } = useSession();
   const isStudent = activeRole === "student";
   const canAssign = can(activeRole, "patient:create");
   const canReset = can(activeRole, "patient:reset_practice");
-  const active = parseList(params.get("list")) ?? "mine";
 
-  const waiting = rows.filter((row) => isWaitingRoom(row.patient)).sort(byPatientName);
-  const checkedIn = rows.filter((row) => isCheckedIn(row.patient)).sort(byPatientName);
-  const inRoom = rows.filter((row) => isInRoom(row.patient)).sort(byRoom);
-  const mine = rows
-    .filter((row) => (isStudent ? isAssignedTo(row.patient, user.id) : Boolean(row.patient.ownerId)))
-    .sort(byPatientName);
+  // Assigning cases is class work. Simulations start from Cases.
+  const showAssign = canAssign && scope === "class";
+  const lists = boardLists(rows, scope, isStudent, user.id);
+  const current = pickList(lists, params.get("list"));
 
-  const allLists: { id: BoardList; label: string; rows: PatientRow[]; emptyTitle: string; emptyBody: string }[] = [
-    {
-      id: "mine",
-      label: isStudent ? "My list" : "Assigned",
-      rows: mine,
-      emptyTitle: isStudent ? "No patients are on your list yet" : "No patients are assigned yet",
-      emptyBody: isStudent ? "Your instructor will assign charts here." : "Assign a case to put a student copy on this list.",
-    },
-    {
-      id: "all",
-      label: "All",
-      rows: [...rows].sort(byPatientName),
-      emptyTitle: "No charts in this course yet",
-      emptyBody: "Practice, assigned and simulation charts all show here. Simulation charts are marked in red.",
-    },
-    {
-      id: "waiting",
-      label: "Sim waiting room",
-      rows: waiting,
-      emptyTitle: "The simulation waiting room is empty",
-      emptyBody: "Simulation patients show up here until they are checked in. Class assignments are on the first tab.",
-    },
-    {
-      id: "checked",
-      label: "Sim checked in",
-      rows: checkedIn,
-      emptyTitle: "No simulation patient is checked in",
-      emptyBody: "Checking a simulation patient in moves them here. Rooming them moves them to Sim in a room.",
-    },
-    {
-      id: "room",
-      label: "Sim in a room",
-      rows: inRoom,
-      emptyTitle: "No simulation patient is in a room",
-      emptyBody: "Roomed and in-progress simulation visits show up here.",
-    },
-  ];
-  // Check-in, waiting room and rooming belong to simulation only. Class work never shows them.
-  const showClinic = hasSimulation ?? rows.some((row) => row.patient.mode === "simulation");
-  const lists = showClinic ? allLists : allLists.filter((list) => list.id === "mine" || list.id === "all");
-  const current = lists.find((list) => list.id === active) ?? lists[0];
-
-  const select = (id: BoardList) => {
+  const select = (id: string) => {
     const next = new URLSearchParams(params);
     next.set("list", id);
     setParams(next, { replace: true });
   };
 
   return (
-    <Paper sx={{ overflow: "hidden", borderRadius: "16px" }}>
+    <Paper sx={{ overflow: "hidden", borderRadius: "16px", ...(scope === "simulation" && { border: `2px solid ${simulation.red}` }) }}>
       <CountTabs
-        ariaLabel="Clinic lists"
+        ariaLabel={scope === "simulation" ? "Simulation lists" : "Clinic lists"}
         idPrefix="tracker-tab"
         panelId="tracker-panel"
         value={current.id}
-        onChange={(id) => select(id as BoardList)}
+        onChange={(id) => select(id)}
         tabs={lists.map((list) => ({ id: list.id, label: list.label, count: list.rows.length }))}
-        action={canAssign ? (
+        action={showAssign ? (
           <Button size="small" variant="contained" color="secondary" onClick={onAssign}>
             Assign case
           </Button>
@@ -117,7 +65,7 @@ export default function StatusBoard({ rows, query, onAssign, onReset, onUnassign
           <Box sx={{ px: 2, py: 2.5 }}>
             <EmptyState
               title={query ? "No patients match that search" : current.emptyTitle}
-              action={!query && current.id !== "room" && canAssign ? <Button variant="contained" onClick={onAssign}>Assign case</Button> : undefined}
+              action={!query && showAssign ? <Button variant="contained" onClick={onAssign}>Assign case</Button> : undefined}
             >
               {query ? "Try a last name, a date of birth, or the full MRN." : current.emptyBody}
             </EmptyState>

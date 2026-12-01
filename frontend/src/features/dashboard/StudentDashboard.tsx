@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Box, LinearProgress } from "@mui/material";
 import AssignmentOutlined from "@mui/icons-material/AssignmentOutlined";
-import MonitorHeartOutlined from "@mui/icons-material/MonitorHeartOutlined";
 import PeopleAltOutlined from "@mui/icons-material/PeopleAltOutlined";
 import ReplayOutlined from "@mui/icons-material/ReplayOutlined";
 import ScienceOutlined from "@mui/icons-material/ScienceOutlined";
@@ -9,6 +8,7 @@ import { useNavigate } from "react-router-dom";
 import { listPatients, type PatientRow } from "../../api/patients";
 import { caseloadHref, matchesCaseload } from "../patients/caseload";
 import { patientChartPath } from "../patients/simulation";
+import { rowsInScope } from "../patients/boardLists";
 import TrackerRow from "../patients/TrackerRow";
 import { useSession } from "../auth/useSession";
 import { useAsync } from "../../utils/useAsync";
@@ -26,11 +26,10 @@ export default function StudentDashboard() {
 
   if (patients.loading && !patients.data) return <LinearProgress />;
 
-  const rows = patients.data ?? [];
+  // Class work only. Simulation patients are on the Simulation page.
+  const rows = rowsInScope(patients.data ?? [], "class");
   const assessment = rows.filter((r) => matchesCaseload(r, "assigned", user.id));
-  const simulations = rows.filter((r) => matchesCaseload(r, "simulations", user.id));
   const practice = rows.filter((r) => matchesCaseload(r, "practice", user.id));
-  const inProgress = rows.filter((r) => matchesCaseload(r, "in-clinic", user.id));
   const returned = rows.filter((r) => matchesCaseload(r, "returned"));
   const pending = rows.filter((r) => matchesCaseload(r, "awaiting"));
   const flagged = rows.filter((r) => r.patient.labs.some((l) => l.flag));
@@ -58,22 +57,6 @@ export default function StudentDashboard() {
           to={caseloadHref("assigned")}
           icon={<PeopleAltOutlined fontSize="small" />}
         />
-        <StatCard
-          label="Live simulations"
-          value={simulations.length}
-          tone="orange"
-          to={caseloadHref("simulations")}
-          icon={<MonitorHeartOutlined fontSize="small" />}
-        />
-        {simulations.length > 0 && (
-          <StatCard
-            label="Sim clinic now"
-            value={inProgress.length}
-            tone="orangeSoft"
-            to={caseloadHref("in-clinic")}
-            icon={<PeopleAltOutlined fontSize="small" />}
-          />
-        )}
         <StatCard
           label="Returned notes"
           value={returned.length}
@@ -104,25 +87,8 @@ export default function StudentDashboard() {
         />
       </StatGrid>
 
-      {simulations.length > 0 && (
-        <Panel title="Live simulations" simulation flush action={{ label: "All simulations", to: caseloadHref("simulations") }}>
-          <Box component="ul" aria-label="Live simulations" sx={listSx}>
-            {simulations.slice(0, 6).map((row) => (
-              <TrackerRow
-                key={row.patient.id}
-                row={row}
-                isStudent
-                userId={user.id}
-                onOpen={() => open(row)}
-                primary={row.patient.viewerStation ? `You are the ${row.patient.viewerStation}` : "Simulation"}
-              />
-            ))}
-          </Box>
-        </Panel>
-      )}
-
       <Box sx={{ display: "grid", gap: 2.5, gridTemplateColumns: { xs: "1fr", lg: "1.45fr 1fr" } }}>
-        <Panel title="Assigned patients" accent={simulations.length === 0} flush={continueRows.length > 0}>
+        <Panel title="Assigned patients" accent flush={continueRows.length > 0}>
           {continueRows.length === 0 ? (
             <EmptyState title="No assigned patients yet">Assessment cases from your instructor show up here.</EmptyState>
           ) : (

@@ -5,7 +5,6 @@ import { utep } from "../theme/tokens";
 import AppHeader from "./AppHeader";
 import SideNav from "./SideNav";
 import { PageHeadingProvider } from "./PageHeading";
-import LabAssignmentStrip from "../features/simLab/LabAssignmentStrip";
 
 export default function AppShell() {
   const [navOpen, setNavOpen] = useState(false);
@@ -39,7 +38,6 @@ export default function AppShell() {
               outline: "none",
             }}
           >
-            {!visitMode && <LabAssignmentStrip />}
             <Outlet />
           </Box>
         </Box>

@@ -9,8 +9,9 @@ import { useAsync } from "../../utils/useAsync";
 import AssignCaseDialog from "../patients/components/AssignCaseDialog";
 import PharmacyWorklist from "../patients/PharmacyWorklist";
 import { matchesPatientQuery } from "../patients/tracker";
+import type { WorkScope } from "../patients/boardLists";
 
-export default function PharmacyDashboard() {
+export default function PharmacyDashboard({ scope = "class" }: { scope?: WorkScope }) {
   const { activeRole, courseId } = useSession();
   const [params] = useSearchParams();
   const query = params.get("q") ?? "";
@@ -66,7 +67,7 @@ export default function PharmacyDashboard() {
       {rows.loading && !rows.data ? <LinearProgress aria-label="Loading patients" /> : (
         <PharmacyWorklist
           rows={searched}
-          hasSimulation={(rows.data ?? []).some((r) => r.patient.mode === "simulation")}
+          scope={scope}
           query={query}
           onAssign={() => setAssignOpen(true)}
           onReset={setResetTarget}
