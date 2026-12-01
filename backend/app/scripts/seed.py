@@ -1763,6 +1763,10 @@ def _fill_andre(chart: Patient) -> None:
     _maybe_vital(chart, "BP", "118/74")
 
 
+# What Fill from chart may copy into a note on the Gloria Ramos case (the pharmacy demo).
+GLORIA_PREFILL = ("chief_complaint", "vitals", "labs", "diagnoses")
+
+
 def _gloria(course: Course, author: User) -> Patient:
     chart = _patient(
         mrn="CASE-10003", first="Gloria", last="Ramos", preferred=None, dob="1961-05-23", sex="Female",
@@ -1780,6 +1784,7 @@ def _gloria(course: Course, author: User) -> Patient:
     chart.past_medical_history = "Type 2 diabetes for 12 years. Hypertension. Stage 3a chronic kidney disease."
     chart.created_by_id = author.id
     _fill_gloria(chart)
+    chart.prefill_sections = list(GLORIA_PREFILL)
     return chart
 
 
@@ -2359,6 +2364,20 @@ async def _ensure_fresh_pt_visit(db, andre: Patient, pt: Course, gerardo: User) 
         await assign_case(db, source=andre, owner=student, actor=gerardo, role="instructor", course_id=pt.id, ip=None)
 
 
+async def _ensure_gloria_prefill(db) -> None:
+    """Older databases made the Gloria Ramos case with no Fill from chart sections, so the buttons did nothing.
+
+    Turns them on for the case and its copies, only where none were chosen (an instructor's choice is kept).
+    """
+    rows = (await db.scalars(
+        select(Patient).where(Patient.case_key == "case_hypoglycemia", Patient.mode.in_(["case", "assessment"]))
+    )).all()
+    for row in rows:
+        if not row.prefill_sections:
+            row.prefill_sections = list(GLORIA_PREFILL)
+    await db.flush()
+
+
 async def _ensure_fresh_pharmacy_visit(db, phar: Course, gerardo: User) -> None:
     """Clarissa's student account gets an untouched copy of the Gloria Ramos case, ready to start.
 
@@ -2412,6 +2431,7 @@ async def ensure_live_demo() -> None:
         if not andre.prefill_sections:
             # Let Fill from chart pull the PT flowsheet into the daily note (older databases included).
             andre.prefill_sections = ["chief_complaint", "vitals", "therapy", "diagnoses"]
+        await _ensure_gloria_prefill(db)
         await _demo_case_work(db, maya, andre, ana, clarissa, luis, gerardo, pharmacy, therapy)
         await _ensure_fresh_pt_visit(db, andre, pt, gerardo)
         await _ensure_fresh_pharmacy_visit(db, phar, gerardo)
