@@ -1,4 +1,4 @@
-"""Phase 1 chart: vitals history, allergy reaction, medication fields, and Roomed."""
+"""Phase 1 chart: vitals history, allergy reaction, medication fields, and visit status."""
 
 import pytest
 
@@ -220,19 +220,14 @@ async def test_allergy_reaction_medication_fields_and_roomed_status(client):
     assert row["adherence"] == "misses evening doses"
     assert row["accessCost"] == "copay is hard to afford"
 
-    # A newly assigned copy starts Scheduled (B-17); the student checks in before rooming.
-    checked_in = await client.patch(
+    # Homework copies start In progress (no check-in or rooming; that's simulation), and the visit
+    # can't be closed out before an instructor co-signs the note.
+    assert chart["status"]["encounter"] == "In progress"
+    early = await client.patch(
         f"/api/v1/patients/{chart['id']}/status",
         headers=student,
         params={"role": "student"},
-        json={"encounter": "Checked in"},
+        json={"encounter": "Checked out"},
     )
-    assert checked_in.status_code == 200, checked_in.text
-    roomed = await client.patch(
-        f"/api/v1/patients/{chart['id']}/status",
-        headers=student,
-        params={"role": "student"},
-        json={"encounter": "Roomed"},
-    )
-    assert roomed.status_code == 200, roomed.text
-    assert roomed.json()["status"]["encounter"] == "Roomed"
+    assert early.status_code == 409
+    assert "co-signs" in early.json()["detail"]

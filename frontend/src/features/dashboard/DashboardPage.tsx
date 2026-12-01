@@ -12,7 +12,14 @@ export default function DashboardPage() {
   usePageHeading("Dashboard");
 
   if (pharmacy && (activeRole === "student" || activeRole === "instructor" || activeRole === "course_coordinator")) {
-    return <PharmacyDashboard />;
+    // Pharmacy courses keep the original caseload summary (returned, in review, recent notes)
+    // above the pharmacy worklist.
+    return (
+      <Box sx={{ display: "grid", gap: 2.5 }}>
+        {activeRole === "student" ? <StudentDashboard /> : <InstructorDashboard />}
+        <PharmacyDashboard />
+      </Box>
+    );
   }
   if (activeRole === "student") return <StudentDashboard />;
   if (activeRole === "instructor" || activeRole === "course_coordinator") return <InstructorDashboard />;

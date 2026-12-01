@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import {
   Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Chip, LinearProgress, Paper, Stack, Typography,
 } from "@mui/material";
 import ExpandMoreRounded from "@mui/icons-material/ExpandMoreRounded";
 import { Link as RouterLink, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { getPatient, startVisit, updatePatientStatus } from "../../api/patients";
+import { getPatient } from "../../api/patients";
 import { listClinicalOrders, type ClinicalOrderRecord } from "../../api/chart";
 import { listNotesForPatient } from "../../api/notes";
 import { listInstructors } from "../../api/courses";
@@ -30,7 +30,7 @@ import RoomingPanel from "./RoomingPanel";
 import { primaryAction, resolveOfficeVisit, type OfficeStepId, type OfficeVisit } from "./officeVisit";
 
 const card = { p: 2.5, borderRadius: "16px" } as const;
-const STEP_IDS: OfficeStepId[] = ["checkin", "rooming", "orders", "results", "measures", "goals", "treatment", "note", "sign", "checkout"];
+const STEP_IDS: OfficeStepId[] = ["intake", "orders", "results", "measures", "goals", "treatment", "note", "sign", "followup"];
 
 export default function VisitWorkspacePage() {
   const { patientId = "" } = useParams();
@@ -39,8 +39,6 @@ export default function VisitWorkspacePage() {
   const { user, activeRole, courseId } = useSession();
   const track = useChartTrack();
   const ordersEnabled = track === "pharmacy";
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
 
   const patient = useAsync(() => getPatient(activeRole, patientId), [patientId, activeRole]);
   const notes = useAsync(() => listNotesForPatient(activeRole, patientId), [patientId, activeRole]);
@@ -67,6 +65,12 @@ export default function VisitWorkspacePage() {
     });
   }, [p, notes.data, orders.data, ordersEnabled, track, instructors.data]);
 
+  // Open on the step that needs doing, then stay there: finishing a step shouldn't pull the panel away
+  // before the student sees it's done. They move on with Continue or the rail.
+  useEffect(() => {
+    if (view && !params.get("step")) setParams({ step: view.current }, { replace: true });
+  }, [view, params, setParams]);
+
   if (patient.error) return <PageError error={patient.error} />;
   if (!p || !view || notes.loading) return <LinearProgress aria-label="Loading visit" />;
 
@@ -76,52 +80,23 @@ export default function VisitWorkspacePage() {
   const canAct = chartable && can(activeRole, "encounter:advance");
   const action = primaryAction(view, selected, canAct);
   const selectStep = (id: OfficeStepId) => setParams({ step: id }, { replace: true });
-  const stepAfter = (id: OfficeStepId) => {
-    const ids = view.steps.map((s) => s.id);
-    return ids[Math.min(ids.indexOf(id) + 1, ids.length - 1)];
-  };
 
   const setPatient = (next: Patient) => {
     patient.setData(next);
     notes.reload();
   };
 
-  const run = async () => {
-    setError("");
+  const run = () => {
     if (action.kind === "goto") return selectStep(action.step);
     if (action.kind === "note") {
       const target = view.visitNote ? view.visitNote.id : "new";
-      return navigate(`/patients/${p.id}/notes/${target}?from=visit`);
-    }
-    if (action.kind !== "advance" || action.disabledReason) return;
-    setBusy(true);
-    try {
-      patient.setData(await updatePatientStatus(activeRole, p.id, { encounter: action.to }));
-      // Starting the visit keeps the student where they are; every other move hands them the next step.
-      if (action.to !== "In progress") selectStep(stepAfter(selected));
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const nextVisit = async () => {
-    setBusy(true);
-    setError("");
-    try {
-      patient.setData(await startVisit(activeRole, p.id));
-      notes.reload();
-      setParams({}, { replace: true });
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
+      navigate(`/patients/${p.id}/notes/${target}?from=visit`);
     }
   };
 
   const selectedStep = view.steps.find((s) => s.id === selected)!;
-  const actionDisabled = busy || action.kind === "none" || (action.kind === "advance" && Boolean(action.disabledReason));
+  const requiredSteps = view.steps.filter((s) => !s.optional);
+  const doneCount = requiredSteps.filter((s) => s.state === "done").length;
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
@@ -141,11 +116,12 @@ export default function VisitWorkspacePage() {
             {p.chiefComplaint ? `Chief complaint: ${p.chiefComplaint}` : "No chief complaint recorded"}
           </Typography>
         </Box>
-        <Chip label={view.status} sx={{ fontWeight: 700, bgcolor: view.finished ? "#E6F4EA" : utep.orangeSoft, color: view.finished ? "#0D652D" : utep.navy }} />
+        <Chip
+          label={view.finished ? "Visit closed" : `${doneCount} of ${requiredSteps.length} steps done`}
+          sx={{ fontWeight: 700, bgcolor: view.finished || doneCount === requiredSteps.length ? "#E6F4EA" : utep.orangeSoft, color: view.finished || doneCount === requiredSteps.length ? "#0D652D" : utep.navy }}
+        />
         {!chartable && <Chip variant="outlined" label="View only" />}
       </Paper>
-
-      {error && <Alert severity="error" onClose={() => setError("")}>{error}</Alert>}
 
       <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", md: "280px 1fr" }, alignItems: "start" }}>
         <Paper sx={{ p: 1, borderRadius: "16px", position: { md: "sticky" }, top: { md: 80 } }}>
@@ -163,14 +139,6 @@ export default function VisitWorkspacePage() {
             onOrders={(rows) => orders.setData(rows)}
             reviewerName={(id) => instructors.data?.find((row) => row.id === id)?.fullName}
           />
-          {view.finished && selected === "checkout" && canAct && (
-            <Paper sx={card}>
-              <Typography variant="body2" sx={{ mb: 1.5 }}>
-                This visit is closed. When the patient comes back, start a new visit; this one stays in the chart as written.
-              </Typography>
-              <Button variant="outlined" disabled={busy} onClick={nextVisit}>Start a new visit</Button>
-            </Paper>
-          )}
         </Box>
       </Box>
 
@@ -182,12 +150,10 @@ export default function VisitWorkspacePage() {
         }}
       >
         <Typography variant="body2" color="text.secondary" sx={{ flex: 1, minWidth: 200 }} role="status" aria-live="polite">
-          {action.kind === "advance" && action.disabledReason
-            ? action.disabledReason
-            : `${selectedStep.label}: ${selectedStep.summary}`}
+          {action.kind === "goto" && action.hint ? action.hint : `${selectedStep.label}: ${selectedStep.summary}`}
         </Typography>
         {action.kind !== "none" ? (
-          <Button variant="contained" color="secondary" size="large" disabled={actionDisabled} onClick={run}>
+          <Button variant="contained" color="secondary" size="large" onClick={run}>
             {action.label}
           </Button>
         ) : (
@@ -213,25 +179,7 @@ function StepPanel({
   const visit = view.visit;
   if (!STEP_IDS.includes(step)) return null;
 
-  if (step === "checkin") {
-    return (
-      <Paper sx={card}>
-        <Stack spacing={1}>
-          <Typography variant="body2">
-            {view.status === "Scheduled"
-              ? "The patient has arrived. Confirm who they are against the banner (name, date of birth, MRN), then check them in."
-              : `Checked in${visit?.checkedInByName ? ` by ${visit.checkedInByName}` : ""}${visit?.checkedInAt ? ` · ${formatDateTime(visit.checkedInAt)}` : ""}.`}
-          </Typography>
-          {p.hpi && <Typography variant="body2"><strong>History of present illness:</strong> {p.hpi}</Typography>}
-          {p.pastMedicalHistory && <Typography variant="body2"><strong>Past medical history:</strong> {p.pastMedicalHistory}</Typography>}
-          {p.socialHistory && <Typography variant="body2"><strong>Social history:</strong> {p.socialHistory}</Typography>}
-        </Stack>
-      </Paper>
-    );
-  }
-
-  if (step === "rooming") {
-    if (view.status === "Scheduled") return <Alert severity="info">Check the patient in first. Rooming starts after check-in.</Alert>;
+  if (step === "intake") {
     return <RoomingPanel patient={p} visit={visit} checks={view.rooming} canAct={canAct && !view.finished} onChange={onPatient} track={view.track} />;
   }
 
@@ -239,7 +187,6 @@ function StepPanel({
     const open = canAct && !view.finished;
     return (
       <Stack spacing={2}>
-        {view.status === "Roomed" && <Alert severity="info">Intake is done. Start the visit, then record what you find.</Alert>}
         {step === "measures" && (
           <>
             <Typography variant="body2" color="text.secondary">
@@ -272,7 +219,6 @@ function StepPanel({
   if (step === "orders") {
     return (
       <Stack spacing={2}>
-        {view.status === "Roomed" && <Alert severity="info">The patient is roomed. Start the visit, then place any orders.</Alert>}
         <Typography variant="body2" color="text.secondary">
           Order only what the visit needs. Orders are optional; skip this step if none are needed.
         </Typography>
@@ -370,16 +316,12 @@ function StepPanel({
     );
   }
 
-  // Checkout
+  // Follow-up
   return (
     <Stack spacing={2}>
-      {view.finished ? (
-        <Alert severity="success">Visit {view.status.toLowerCase()}{visit?.closedAt ? ` · ${formatDateTime(visit.closedAt)}` : ""}.</Alert>
-      ) : view.checkoutBlocker ? (
-        <Alert severity="info">{view.checkoutBlocker} Book the follow-up and any referral in the meantime.</Alert>
-      ) : (
-        <Alert severity="success">Ready for checkout. Book a follow-up or referral if the plan calls for one, then check the patient out.</Alert>
-      )}
+      <Typography variant="body2" color="text.secondary">
+        If the plan calls for it, book the follow-up visit or send a referral. Both stay on the chart.
+      </Typography>
       <SchedulingTab patient={p} section="both" />
     </Stack>
   );

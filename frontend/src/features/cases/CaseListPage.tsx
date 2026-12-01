@@ -12,6 +12,7 @@ import EmptyState from "../../components/EmptyState";
 import PageError from "../../components/PageError";
 import AssignCaseDialog from "../patients/components/AssignCaseDialog";
 import StartSimulationDialog from "./StartSimulationDialog";
+import { simulation } from "../../theme/tokens";
 import type { AuthoredCase } from "../../types";
 
 export default function CaseListPage() {
@@ -99,7 +100,7 @@ export default function CaseListPage() {
       >
         <MenuItem onClick={() => { setCopyTarget(rowMenu?.item); setRowMenu(undefined); }}>Copy to course</MenuItem>
         <MenuItem onClick={() => { setAssignCase(rowMenu?.item); setRowMenu(undefined); }}>Assign</MenuItem>
-        <MenuItem onClick={() => { setSimCase(rowMenu?.item); setRowMenu(undefined); }}>Simulate</MenuItem>
+        <MenuItem onClick={() => { setSimCase(rowMenu?.item); setRowMenu(undefined); }} sx={{ color: simulation.red, fontWeight: 700 }}>Simulate</MenuItem>
       </Menu>
 
       {copyTarget && (

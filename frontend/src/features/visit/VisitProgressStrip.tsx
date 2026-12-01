@@ -24,7 +24,8 @@ export default function VisitProgressStrip({
   const required = view.steps.filter((s) => !s.optional);
   const done = required.filter((s) => s.state === "done").length;
   const current = view.steps.find((s) => s.id === view.current);
-  const label = view.finished ? "View visit" : view.status === "Scheduled" ? "Start visit" : "Continue visit";
+  const begun = view.steps.some((s) => s.state === "done" || s.state === "waiting");
+  const label = view.finished ? "View visit" : begun ? "Continue visit" : "Start visit";
 
   return (
     <Paper

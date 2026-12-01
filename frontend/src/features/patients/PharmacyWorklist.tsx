@@ -4,10 +4,12 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import type { PatientRow } from "../../api/patients";
 import { useSession } from "../auth/useSession";
 import { can } from "../../utils/permissions";
-import { utep } from "../../theme/tokens";
+import { simulation, utep } from "../../theme/tokens";
 import CountTabs from "../../components/CountTabs";
 import EmptyState from "../../components/EmptyState";
-import { byPatientName, byRoom, isAssignedTo, isCheckedIn, isInRoom, isWaitingRoom, placeLabel } from "./tracker";
+import { SimulationBadge } from "../../components/SimulationMode";
+import { placeLabel, visitStatusLabel } from "./tracker";
+import { boardLists, pickList, type WorkScope } from "./boardLists";
 
 interface Props {
   rows: PatientRow[];
@@ -15,82 +17,41 @@ interface Props {
   onAssign: () => void;
   onReset: (row: PatientRow) => void;
   onUnassign: (row: PatientRow) => void;
+  /** Class work or simulation. The two never share a list. */
+  scope?: WorkScope;
 }
 
-type BoardList = "mine" | "checked" | "room" | "waiting";
-
-const LISTS: BoardList[] = ["mine", "waiting", "checked", "room"];
-
-function parseList(value: string | null): BoardList | undefined {
-  return LISTS.find((id) => id === value);
-}
-
-export default function PharmacyWorklist({ rows, query, onAssign, onReset, onUnassign }: Props) {
+export default function PharmacyWorklist({ rows, query, onAssign, onReset, onUnassign, scope = "class" }: Props) {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const { user, activeRole } = useSession();
   const isStudent = activeRole === "student";
   const canAssign = can(activeRole, "patient:create");
   const canReset = can(activeRole, "patient:reset_practice");
-  const active = parseList(params.get("list")) ?? "mine";
   const [picked, setPicked] = useState<string | null>(null);
 
-  const waiting = rows.filter((row) => isWaitingRoom(row.patient)).sort(byPatientName);
-  const checkedIn = rows.filter((row) => isCheckedIn(row.patient)).sort(byPatientName);
-  const inRoom = rows.filter((row) => isInRoom(row.patient)).sort(byRoom);
-  const mine = rows
-    .filter((row) => (isStudent ? isAssignedTo(row.patient, user.id) : Boolean(row.patient.ownerId)))
-    .sort(byPatientName);
-
-  const lists: { id: BoardList; label: string; rows: PatientRow[]; emptyTitle: string; emptyBody: string }[] = [
-    {
-      id: "mine",
-      label: isStudent ? "My list" : "Assigned",
-      rows: mine,
-      emptyTitle: isStudent ? "No patients are on your list yet" : "No patients are assigned yet",
-      emptyBody: isStudent ? "Your instructor will assign charts here." : "Assign a case to put a student copy on this list.",
-    },
-    {
-      id: "waiting",
-      label: "Waiting room",
-      rows: waiting,
-      emptyTitle: "The waiting room is empty",
-      emptyBody: "Patients show up here until they are checked in.",
-    },
-    {
-      id: "checked",
-      label: "Checked in",
-      rows: checkedIn,
-      emptyTitle: "No one is checked in",
-      emptyBody: "Checking a patient in moves them here. Rooming them moves them to In a room.",
-    },
-    {
-      id: "room",
-      label: "In a room",
-      rows: inRoom,
-      emptyTitle: "No one is in a room",
-      emptyBody: "Roomed and in-progress visits show up here.",
-    },
-  ];
-  const current = lists.find((list) => list.id === active) ?? lists[0];
+  // Assigning cases is class work. Simulations start from Cases.
+  const showAssign = canAssign && scope === "class";
+  const lists = boardLists(rows, scope, isStudent, user.id);
+  const current = pickList(lists, params.get("list"));
   const selected = current.rows.find((row) => row.patient.id === picked) ?? current.rows[0];
 
-  const select = (id: BoardList) => {
+  const select = (id: string) => {
     const next = new URLSearchParams(params);
     next.set("list", id);
     setParams(next, { replace: true });
   };
 
   return (
-    <Paper sx={{ overflow: "hidden", borderRadius: "16px" }}>
+    <Paper sx={{ overflow: "hidden", borderRadius: "16px", ...(scope === "simulation" && { border: `2px solid ${simulation.red}` }) }}>
       <CountTabs
-        ariaLabel="Pharmacy lists"
+        ariaLabel={scope === "simulation" ? "Simulation lists" : "Pharmacy lists"}
         idPrefix="pharmacy-tab"
         panelId="pharmacy-panel"
-        value={active}
-        onChange={(id) => select(id as BoardList)}
+        value={current.id}
+        onChange={(id) => select(id)}
         tabs={lists.map((list) => ({ id: list.id, label: list.label, count: list.rows.length }))}
-        action={canAssign ? (
+        action={showAssign ? (
           <Button size="small" variant="contained" color="secondary" onClick={onAssign}>
             Assign case
           </Button>
@@ -102,7 +63,7 @@ export default function PharmacyWorklist({ rows, query, onAssign, onReset, onUna
           <Box sx={{ px: 2, py: 2.5 }}>
             <EmptyState
               title={query ? "No patients match that search" : current.emptyTitle}
-              action={!query && current.id !== "room" && canAssign ? <Button variant="contained" onClick={onAssign}>Assign case</Button> : undefined}
+              action={!query && showAssign ? <Button variant="contained" onClick={onAssign}>Assign case</Button> : undefined}
             >
               {query ? "Try a last name, a date of birth, or the full MRN." : current.emptyBody}
             </EmptyState>
@@ -146,19 +107,24 @@ export default function PharmacyWorklist({ rows, query, onAssign, onReset, onUna
                       <Box
                         component="tr"
                         onClick={() => setPicked(patient.id)}
-                        sx={{ bgcolor: open ? utep.orangeSoft : "#fff", cursor: "pointer" }}
+                        sx={{
+                          bgcolor: patient.mode === "simulation" ? simulation.soft : open ? utep.orangeSoft : "#fff",
+                          cursor: "pointer",
+                          ...(patient.mode === "simulation" && { "& > td:first-of-type": { boxShadow: `inset 4px 0 0 ${simulation.red}` } }),
+                        }}
                       >
                         <Box component="td">{placeLabel(patient) || "—"}</Box>
                         <Box component="td">
+                          {patient.mode === "simulation" && <SimulationBadge sx={{ mb: 0.5, height: 18, fontSize: 10 }} />}
                           <Typography sx={{ fontWeight: 800, color: utep.navy, fontSize: 14 }}>
                             {patient.lastName}, {patient.firstName}
                           </Typography>
                           <Typography variant="body2" color="text.secondary">
-                            {row.ownerName || patient.practiceLabel || "Unassigned"}
+                            {patient.mode === "simulation" ? (patient.viewerStation ? `Simulation · you are the ${patient.viewerStation}` : "Simulation") : (row.ownerName || patient.practiceLabel || "Unassigned")}
                           </Typography>
                         </Box>
                         <Box component="td">{diagnosis}</Box>
-                        <Box component="td">{patient.status.encounter}</Box>
+                        <Box component="td">{visitStatusLabel(patient)}</Box>
                         <Box component="td" align="right">
                           <Button
                             size="small"

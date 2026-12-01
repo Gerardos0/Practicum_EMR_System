@@ -4,12 +4,13 @@ import type { ChartTrack } from "../discipline/track";
 import { currentPlan, liveRecords, thisVisit, treatmentTotals } from "../therapy/therapy";
 
 /**
- * The guided office visit: one path through the chart, in the order a clinic runs it.
- * Steps are derived from the chart itself (visit status, vitals, review marks, orders, notes), so the rail
- * and the chart never disagree. Orders and results are optional, as in a real clinic, and never block.
+ * The guided visit for class work (practice and assessment charts): one path through the chart in the
+ * order the discipline works. Class charts have no check-in, rooming or checkout; those belong to
+ * simulation, which has its own page. Steps are derived from the chart itself (vitals, review marks,
+ * orders, flowsheet, notes), so the rail and the chart never disagree. Optional steps never block.
  */
 export type OfficeStepId =
-  | "checkin" | "rooming" | "orders" | "results" | "measures" | "goals" | "treatment" | "note" | "sign" | "checkout";
+  | "intake" | "orders" | "results" | "measures" | "goals" | "treatment" | "note" | "sign" | "followup";
 
 export type StepState = "done" | "current" | "todo" | "waiting" | "attention";
 
@@ -40,8 +41,7 @@ export interface OfficeVisit {
   visitNote: ClinicalNote | undefined;
   visitOrders: ClinicalOrderRecord[];
   pendingLabs: ClinicalOrderRecord[];
-  /** Why checkout can't happen yet, or null when it can. */
-  checkoutBlocker: string | null;
+  /** The visit was closed out (checked out): everything is read-only. */
   finished: boolean;
 }
 
@@ -61,9 +61,14 @@ function timeOf(value?: string | null): number {
   return value ? new Date(value).getTime() : NaN;
 }
 
-/** Vitals taken during this visit: recorded at or after check-in. */
+/** When this visit's work began: check-in for simulation, otherwise when the visit was opened (assigned). */
+export function visitStart(visit: Visit | undefined): string | null {
+  return visit?.checkedInAt ?? visit?.openedAt ?? null;
+}
+
+/** Vitals taken during this visit: recorded at or after the visit began. */
 export function vitalsThisVisit(patient: Patient, visit: Visit | undefined) {
-  const since = timeOf(visit?.checkedInAt);
+  const since = timeOf(visitStart(visit));
   if (Number.isNaN(since)) return [];
   return (patient.vitals ?? []).filter(
     (row) => (row.status ?? "recorded") === "recorded" && timeOf(row.recordedAt) >= since - 1000,
@@ -72,6 +77,41 @@ export function vitalsThisVisit(patient: Patient, visit: Visit | undefined) {
 
 function noteHasContent(note: ClinicalNote): boolean {
   return Object.values(note.content ?? {}).some((value) => typeof value === "string" && value.trim().length > 0);
+}
+
+const INTAKE_LABEL: Record<ChartTrack, string> = {
+  general: "Intake",
+  pharmacy: "Medication history",
+  physical_therapy: "Intake",
+};
+
+const INTAKE_TODO: Record<ChartTrack, string> = {
+  general: "Vitals, allergies, medications",
+  pharmacy: "Vitals, allergies, what they actually take",
+  physical_therapy: "Pain rating, allergies, medications",
+};
+
+const INTAKE_DONE: Record<ChartTrack, (r: RoomingChecks) => string> = {
+  general: (r) => `${r.vitals} vital${r.vitals === 1 ? "" : "s"} · allergies and meds reviewed`,
+  pharmacy: (r) => `${r.vitals} vital${r.vitals === 1 ? "" : "s"} · medication history complete`,
+  physical_therapy: () => "Pain rated · allergies and meds reviewed",
+};
+
+export function intakeLabel(track: ChartTrack): string {
+  return INTAKE_LABEL[track];
+}
+
+/** What intake still needs, as nouns for the rail ("vitals") or as instructions ("record ..."). */
+export function roomingGaps(track: ChartTrack, r: RoomingChecks, form: "noun" | "verb"): string[] {
+  const noun = form === "noun";
+  const gaps = track === "physical_therapy"
+    ? [!r.pain && (noun ? "pain rating" : "record a pain rating")]
+    : [r.vitals === 0 && (noun ? "vitals" : "record at least one vital")];
+  gaps.push(!r.allergiesReviewed && (noun ? "allergy review" : "review allergies"));
+  gaps.push(!r.medsReviewed && (noun
+    ? track === "pharmacy" ? "medication history" : "medication review"
+    : track === "pharmacy" ? "complete the medication history" : "review medications"));
+  return gaps.filter(Boolean) as string[];
 }
 
 export function resolveOfficeVisit(
@@ -86,8 +126,6 @@ export function resolveOfficeVisit(
   const visit = currentVisit(patient);
   const status = (visit?.status as EncounterStatus | undefined) ?? patient.status.encounter;
   const finished = atLeast(status, "Checked out");
-  const checkedIn = atLeast(status, "Checked in");
-  const roomed = atLeast(status, "Roomed");
 
   const visitVitals = vitalsThisVisit(patient, visit);
   const therapy = thisVisit(liveRecords(patient), visit);
@@ -97,6 +135,7 @@ export function resolveOfficeVisit(
     allergiesReviewed: Boolean(visit?.allergiesReviewedAt),
     medsReviewed: Boolean(visit?.medsReviewedAt),
   };
+  const intakeGaps = roomingGaps(track, rooming, "noun");
 
   const visitNotes = notes
     .filter((note) => (note.kind ?? "visit") === "visit" && (!visit || note.encounterId === visit.id))
@@ -111,47 +150,24 @@ export function resolveOfficeVisit(
   const submitted = visitNote && ["pending_review", "cosigned", "signed"].includes(visitNote.status);
   const returned = visitNote?.status === "returned";
   const assessment = patient.mode === "assessment";
-
-  let checkoutBlocker: string | null = null;
-  if (!finished) {
-    if (!atLeast(status, "In progress")) checkoutBlocker = "Start the visit before checking the patient out.";
-    else if (visitNote?.status === "draft" || returned) checkoutBlocker = "Sign the visit note before checkout.";
-    else if (assessment && visitNote?.status !== "cosigned") {
-      checkoutBlocker = "Checkout waits until your instructor co-signs the note.";
-    }
-  }
-
-  const missingRooming = roomingGaps(track, rooming, "noun");
-  const roomingLabel = ROOMING_LABEL[track];
+  const reviewer = options.instructorName?.(visitNote?.routedToId);
 
   const measures = therapy.filter((row) => row.kind === "measure");
   const goals = liveRecords(patient).filter((row) => row.kind === "goal" && row.details.progress !== "discontinued");
   const plan = currentPlan(patient);
   const totals = treatmentTotals(therapy);
 
-  const reviewer = options.instructorName?.(visitNote?.routedToId);
-
   type Def = Omit<OfficeStep, "state"> & { done: boolean; waiting?: boolean; attention?: boolean };
   const defs: Def[] = [
     {
-      id: "checkin",
-      label: "Check in",
-      done: checkedIn,
-      summary: checkedIn
-        ? `Checked in${visit?.checkedInByName ? ` by ${visit.checkedInByName}` : ""}`
-        : "Not checked in yet",
-    },
-    {
-      id: "rooming",
-      label: roomingLabel,
-      done: roomed,
-      summary: roomed
-        ? ROOMING_DONE[track](rooming)
-        : !checkedIn
-          ? ROOMING_TODO[track]
-          : missingRooming.length
-            ? `Still needs ${missingRooming.join(", ")}`
-            : `Ready to finish ${roomingLabel.toLowerCase()}`,
+      id: "intake",
+      label: INTAKE_LABEL[track],
+      done: intakeGaps.length === 0,
+      summary: intakeGaps.length === 0
+        ? INTAKE_DONE[track](rooming)
+        : intakeGaps.length === 3
+          ? INTAKE_TODO[track]
+          : `Still needs ${intakeGaps.join(", ")}`,
     },
     ...(ordersEnabled
       ? [
@@ -236,17 +252,17 @@ export function resolveOfficeVisit(
               : "Signed",
     },
     {
-      id: "checkout",
-      label: "Checkout",
-      done: finished,
-      waiting: !finished && Boolean(submitted) && Boolean(checkoutBlocker),
-      summary: finished ? `Visit ${status.toLowerCase()}` : "Follow-up, referral, check out",
+      id: "followup",
+      label: "Follow-up",
+      optional: true,
+      done: false,
+      summary: "Optional · appointment or referral",
     },
   ];
 
   // The current step is the first required step that isn't done. Optional steps never hold the visit.
-  const firstOpen = defs.find((step) => !step.done && !step.optional) ?? defs[defs.length - 1];
-  const current = firstOpen.id as OfficeStepId;
+  const firstOpen = defs.find((step) => !step.done && !step.optional);
+  const current = (firstOpen ?? defs[defs.length - 1]).id as OfficeStepId;
 
   const steps: OfficeStep[] = defs.map(({ done, waiting, attention, ...step }) => ({
     ...step,
@@ -259,79 +275,33 @@ export function resolveOfficeVisit(
           : waiting ? "waiting" : "todo",
   }));
 
-  return { track, visit, status, steps, current, rooming, visitNote, visitOrders, pendingLabs, checkoutBlocker, finished };
+  return { track, visit, status, steps, current, rooming, visitNote, visitOrders, pendingLabs, finished };
 }
 
-const ROOMING_LABEL: Record<ChartTrack, string> = {
-  general: "Rooming",
-  pharmacy: "Medication history",
-  physical_therapy: "Intake",
-};
-
-const ROOMING_TODO: Record<ChartTrack, string> = {
-  general: "Vitals, allergies, medications",
-  pharmacy: "Vitals, allergies, what they actually take",
-  physical_therapy: "Pain rating, allergies, medications",
-};
-
-const ROOMING_DONE: Record<ChartTrack, (r: RoomingChecks) => string> = {
-  general: (r) => `${r.vitals || "No"} vital${r.vitals === 1 ? "" : "s"} · allergies and meds reviewed`,
-  pharmacy: (r) => `${r.vitals || "No"} vital${r.vitals === 1 ? "" : "s"} · medication history complete`,
-  physical_therapy: () => "Pain rated · allergies and meds reviewed",
-};
-
-/** What rooming still needs, as nouns for the rail ("vitals") or as instructions for the button ("record ..."). */
-export function roomingGaps(track: ChartTrack, r: RoomingChecks, form: "noun" | "verb"): string[] {
-  const noun = form === "noun";
-  const gaps = track === "physical_therapy"
-    ? [!r.pain && (noun ? "pain rating" : "record a pain rating")]
-    : [r.vitals === 0 && (noun ? "vitals" : "record at least one vital")];
-  gaps.push(!r.allergiesReviewed && (noun ? "allergy review" : "review allergies"));
-  gaps.push(!r.medsReviewed && (noun
-    ? track === "pharmacy" ? "medication history" : "medication review"
-    : track === "pharmacy" ? "complete the medication history" : "review medications"));
-  return gaps.filter(Boolean) as string[];
-}
-
-/** What the sticky Continue button does on a step: an action on the visit, or a move to the next step. */
+/** What the sticky Continue button does on a step: open the note, or move to the next step. */
 export type PrimaryAction =
-  | { kind: "advance"; to: EncounterStatus; label: string; disabledReason?: string }
   | { kind: "note"; label: string }
-  | { kind: "goto"; step: OfficeStepId; label: string }
+  | { kind: "goto"; step: OfficeStepId; label: string; hint?: string }
   | { kind: "none"; label: string };
 
 export function primaryAction(view: OfficeVisit, step: OfficeStepId, canAct: boolean): PrimaryAction {
   const ids = view.steps.map((row) => row.id);
   const after = ids[ids.indexOf(step) + 1] as OfficeStepId | undefined;
   const label = (id: OfficeStepId) => view.steps.find((row) => row.id === id)?.label ?? "";
-  const next = (): PrimaryAction => (after ? { kind: "goto", step: after, label: `Continue: ${label(after)}` } : { kind: "none", label: "Visit complete" });
+  const next = (hint?: string): PrimaryAction => (after
+    ? { kind: "goto", step: after, label: `Continue: ${label(after)}`, hint }
+    : { kind: "none", label: view.visitNote?.status === "pending_review" ? "Waiting on your instructor" : "Visit complete" });
 
-  if (view.finished) return next();
-  if (step === "checkin" && view.status === "Scheduled") {
-    return canAct ? { kind: "advance", to: "Checked in", label: "Check in" } : { kind: "none", label: "Not checked in" };
-  }
-  if (step === "rooming" && view.status === "Checked in") {
+  if (view.finished || !canAct) return next();
+  if (step === "intake") {
     const missing = roomingGaps(view.track, view.rooming, "verb");
-    const name = ROOMING_LABEL[view.track].toLowerCase();
-    return canAct
-      ? { kind: "advance", to: "Roomed", label: `Finish ${name}`, disabledReason: missing.length ? `First ${missing.join(", ")}.` : undefined }
-      : { kind: "none", label: `${ROOMING_LABEL[view.track]} in progress` };
+    return next(missing.length ? `Still to do: ${missing.join(", ")}.` : undefined);
   }
-  // The clinician's part of the visit starts from any step after rooming.
-  const providerSteps: OfficeStepId[] = ["orders", "results", "measures", "goals", "treatment", "note"];
-  if (providerSteps.includes(step) && view.status === "Roomed") {
-    return canAct ? { kind: "advance", to: "In progress", label: "Start visit" } : next();
-  }
-  if (step === "note" && canAct && (!view.visitNote || view.visitNote.status === "draft" || view.visitNote.status === "returned")) {
+  if (step === "note" && (!view.visitNote || view.visitNote.status === "draft" || view.visitNote.status === "returned")) {
     return { kind: "note", label: !view.visitNote ? "Start note" : view.visitNote.status === "returned" ? "Revise returned note" : "Continue note" };
   }
-  if (step === "sign" && canAct && (!view.visitNote || ["draft", "returned"].includes(view.visitNote.status))) {
+  if (step === "sign" && (!view.visitNote || ["draft", "returned"].includes(view.visitNote.status))) {
     return { kind: "note", label: "Open note to sign" };
-  }
-  if (step === "checkout") {
-    return canAct
-      ? { kind: "advance", to: "Checked out", label: "Check out", disabledReason: view.checkoutBlocker ?? undefined }
-      : { kind: "none", label: view.checkoutBlocker ?? "Ready for checkout" };
   }
   return next();
 }

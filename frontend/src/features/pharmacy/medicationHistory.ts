@@ -7,10 +7,11 @@ export const RECONCILE_OPTIONS: { id: ReconcileStatus; label: string }[] = [
   { id: "stopped", label: "Stopped" },
 ];
 
-/** A medication counts as reconciled for this visit when its history was taken at or after check-in. */
+/** A medication counts as reconciled for this visit when its history was taken after the visit began. */
 export function reconciledThisVisit(med: Medication, visit: Visit | undefined): boolean {
-  if (!med.reconciledAt || !visit?.checkedInAt) return false;
-  return new Date(med.reconciledAt).getTime() >= new Date(visit.checkedInAt).getTime() - 1000;
+  const start = visit?.checkedInAt ?? visit?.openedAt;
+  if (!med.reconciledAt || !start) return false;
+  return new Date(med.reconciledAt).getTime() >= new Date(start).getTime() - 1000;
 }
 
 export function activeMeds(patient: Patient): Medication[] {

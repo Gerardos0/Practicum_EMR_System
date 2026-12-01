@@ -35,7 +35,7 @@ function Dot({ state, index }: { state: StepState; index: number }) {
 
 /**
  * The visit's steps, top to bottom. Each one is a button that opens that step; the state word and summary
- * are part of the button's name so a screen reader hears "Rooming, done: 2 vitals · allergies and meds reviewed".
+ * are part of the button's name so a screen reader hears "Intake, done: 2 vitals · allergies and meds reviewed".
  */
 export default function VisitRail({
   steps, selected, onSelect,

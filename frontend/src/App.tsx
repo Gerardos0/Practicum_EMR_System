@@ -1,5 +1,4 @@
 import { lazy, Suspense } from "react";
-import { LinearProgress } from "@mui/material";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { DisplayPrefsProvider } from "./theme/DisplayPrefsProvider";
 import { AuthProvider } from "./features/auth/AuthContext";
@@ -8,8 +7,10 @@ import RequireAuth from "./features/auth/RequireAuth";
 import LoginPage from "./features/auth/LoginPage";
 import AppShell from "./components/AppShell";
 import { homePathFor } from "./utils/permissions";
+import RouteFallback from "./components/RouteFallback";
+import { preloadAfterSignIn } from "./components/preloadRoutes";
 
-// Pages load on first visit (B-21), so signing in doesn't download the whole app.
+// Each screen loads on first visit, so sign-in does not wait for the whole app.
 const ChangePasswordPage = lazy(() => import("./features/auth/ChangePasswordPage"));
 const SelectCoursePage = lazy(() => import("./features/auth/SelectCoursePage"));
 const PatientListPage = lazy(() => import("./features/patients/PatientListPage"));
@@ -30,14 +31,21 @@ const DashboardPage = lazy(() => import("./features/dashboard/DashboardPage"));
 const AboutPage = lazy(() => import("./features/about/AboutPage"));
 const NotFoundPage = lazy(() => import("./pages/NotFoundPage"));
 const LabCheckinPage = lazy(() => import("./features/simLab/LabCheckinPage"));
+const SimulationPage = lazy(() => import("./features/simulation/SimulationPage"));
+const MyGradesPage = lazy(() => import("./features/grades/MyGradesPage"));
+const GradeDetailPage = lazy(() => import("./features/grades/GradeDetailPage"));
 const SimulationVisitPage = lazy(() => import("./features/simulationVisit/SimulationVisitPage"));
-const VisitWorkspacePage = lazy(() => import("./features/visit/VisitWorkspacePage"));
 const TeachingPage = lazy(() => import("./features/teaching/TeachingPage"));
+
+const VisitWorkspacePage = lazy(() => import("./features/visit/VisitWorkspacePage"));
 const ReferralQueuePage = lazy(() => import("./features/scheduling/ReferralQueuePage"));
 
 function LoginRoute() {
   const { session } = useAuth();
-  if (!session) return <LoginPage />;
+  if (!session) {
+    preloadAfterSignIn();
+    return <LoginPage />;
+  }
   if (session.mustChangePassword) return <Navigate to="/change-password" replace />;
   if (session.activeRole === "patient") return <Navigate to="/portal" replace />;
   if (session.activeRole !== "student" && session.activeRole !== "instructor" && session.activeRole !== "admin") {
@@ -53,7 +61,7 @@ export default function App() {
     <DisplayPrefsProvider>
       <AuthProvider>
         <BrowserRouter>
-          <Suspense fallback={<LinearProgress aria-label="Loading page" />}>
+          <Suspense fallback={<RouteFallback />}>
           <Routes>
             <Route path="/" element={<LoginRoute />} />
             <Route path="/portal/signup" element={<Navigate to="/" replace />} />
@@ -93,6 +101,7 @@ export default function App() {
                   </Route>
                   <Route element={<RequireAuth roles={["student", "instructor"]} />}>
                     <Route path="/patients" element={<PatientListPage />} />
+                    <Route path="/simulation" element={<SimulationPage />} />
                   </Route>
                   <Route element={<RequireAuth roles={["student", "instructor"]} />}>
                     <Route path="/referrals" element={<ReferralQueuePage />} />
@@ -102,6 +111,8 @@ export default function App() {
                     <Route path="/patients/:patientId/notes/:noteId" element={<NoteEditorPage />} />
                     <Route path="/simulations/:patientId/notes/:noteId" element={<NoteEditorPage />} />
                     <Route path="/my-activity" element={<AuditLogPage />} />
+                    <Route path="/grades" element={<MyGradesPage />} />
+                    <Route path="/grades/:patientId" element={<GradeDetailPage />} />
                   </Route>
 
                   <Route element={<RequireAuth roles={["instructor"]} />}>

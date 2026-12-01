@@ -11,22 +11,32 @@ import { useAsync } from "../../utils/useAsync";
 import CountTabs from "../../components/CountTabs";
 import EmptyState from "../../components/EmptyState";
 import { usePageHeading } from "../../components/usePageHeading";
+import { usePharmacyCourse } from "./usePharmacyCourse";
 import AssignCaseDialog from "./components/AssignCaseDialog";
 import StatusBoard from "./StatusBoard";
 import TrackerRow from "./TrackerRow";
 import { byPatientName, matchesPatientQuery } from "./tracker";
 import { CASELOAD_VIEWS, caseloadViewMeta, matchesCaseload, parseCaseloadView, type CaseloadView } from "./caseload";
 import { patientChartPath } from "./simulation";
+import { rowsInScope, type WorkScope } from "./boardLists";
 
-export default function PatientListPage() {
+interface Props {
+  /** Class work (the default) or the Simulation page. The two never share a list. */
+  scope?: WorkScope;
+}
+
+export default function PatientListPage({ scope = "class" }: Props) {
   const navigate = useNavigate();
   const { user, activeRole, courseId } = useSession();
   const isStudent = activeRole === "student";
   const [params, setParams] = useSearchParams();
   const query = params.get("q") ?? "";
-  const view = isStudent ? parseCaseloadView(params.get("view")) : undefined;
+  const view = isStudent && scope === "class" ? parseCaseloadView(params.get("view")) : undefined;
   const viewMeta = view ? caseloadViewMeta(view) : undefined;
-  usePageHeading(viewMeta?.label ?? "Patients");
+  const pharmacy = usePharmacyCourse();
+  // Match the side nav label, so the page a student opens is called what they clicked.
+  const listName = isStudent ? (pharmacy ? "EMR" : "My Patients") : "Patients";
+  usePageHeading(scope === "simulation" ? null : viewMeta?.label ?? listName);
   const [resetTarget, setResetTarget] = useState<PatientRow>();
   const [unassignTarget, setUnassignTarget] = useState<PatientRow>();
   const [assignOpen, setAssignOpen] = useState(false);
@@ -37,8 +47,8 @@ export default function PatientListPage() {
   const canReset = can(activeRole, "patient:reset_practice");
 
   const clinical = useMemo(
-    () => (rows.data ?? []).filter((r) => r.patient.mode !== "case"),
-    [rows.data],
+    () => rowsInScope(rows.data ?? [], scope),
+    [rows.data, scope],
   );
   const scopeId = isStudent ? user.id : undefined;
   const searched = clinical.filter((r) => matchesPatientQuery(r, query));
@@ -147,6 +157,7 @@ export default function PatientListPage() {
       ) : (
         <StatusBoard
           rows={searched}
+          scope={scope}
           query={query}
           onAssign={() => setAssignOpen(true)}
           onReset={setResetTarget}

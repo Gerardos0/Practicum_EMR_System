@@ -95,10 +95,11 @@ export function liveRecords(patient: Patient): TherapyRecord[] {
   return (patient.therapyRecords ?? []).filter((row) => (row.status ?? "recorded") === "recorded");
 }
 
-/** Rows recorded during this visit (by encounter when known, otherwise since check-in). */
+/** Rows recorded during this visit (by encounter when known, otherwise since the visit began). */
 export function thisVisit(rows: TherapyRecord[], visit: Visit | undefined): TherapyRecord[] {
   if (!visit) return [];
-  const since = visit.checkedInAt ? new Date(visit.checkedInAt).getTime() : NaN;
+  const start = visit.checkedInAt ?? visit.openedAt;
+  const since = start ? new Date(start).getTime() : NaN;
   return rows.filter((row) => row.encounterId
     ? row.encounterId === visit.id
     : !Number.isNaN(since) && row.recordedAt != null && new Date(row.recordedAt).getTime() >= since);

@@ -354,7 +354,7 @@ async def test_ended_course_rejects_writes(client):
     student_headers, _ = await login(client, "daniel.reyes@miners.utep.edu")
     rosa = await patient_by_mrn(client, student_headers, course, "student", "TR-20001")
 
-    payload = {"encounter": "Roomed"}
+    payload = {"encounter": "Checked out"}
     allowed = await client.patch(
         f"/api/v1/patients/{rosa['id']}/status",
         headers=student_headers,
@@ -513,10 +513,10 @@ async def test_student_advances_encounter_but_cannot_reset(client):
         f"/api/v1/patients/{rosa['id']}/status",
         headers=headers,
         params={"role": "student"},
-        json={"encounter": "Roomed"},
+        json={"encounter": "Checked out"},
     )
     assert moved.status_code == 200
-    assert moved.json()["status"]["encounter"] == "Roomed"
+    assert moved.json()["status"]["encounter"] == "Checked out"
     reset = await client.post(f"/api/v1/patients/{rosa['id']}/reset", headers=headers, params={"role": "student"})
     assert reset.status_code == 403
 
@@ -535,7 +535,7 @@ async def test_instructor_reset_restores_practice_chart(client):
     reset = await client.post(f"/api/v1/patients/{rosa['id']}/reset", headers=headers, params={"role": "instructor"})
     assert reset.status_code == 204
     again = await client.get(f"/api/v1/patients/{rosa['id']}", headers=headers, params={"role": "instructor"})
-    assert again.json()["status"]["encounter"] == "Checked in"
+    assert again.json()["status"]["encounter"] == "In progress"
     assert any(med["name"] == "Lisinopril" for med in again.json()["medications"])
 
 

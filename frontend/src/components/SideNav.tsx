@@ -12,6 +12,7 @@ import QueryStatsOutlined from "@mui/icons-material/QueryStatsOutlined";
 import AssessmentOutlined from "@mui/icons-material/AssessmentOutlined";
 import MenuBookOutlined from "@mui/icons-material/MenuBookOutlined";
 import MeetingRoomOutlined from "@mui/icons-material/MeetingRoomOutlined";
+import MonitorHeartOutlined from "@mui/icons-material/MonitorHeartOutlined";
 import GroupsOutlined from "@mui/icons-material/GroupsOutlined";
 import LogoutOutlined from "@mui/icons-material/LogoutOutlined";
 import TextFieldsOutlined from "@mui/icons-material/TextFieldsOutlined";
@@ -19,16 +20,17 @@ import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useSession } from "../features/auth/useSession";
 import { usePharmacyCourse } from "../features/patients/usePharmacyCourse";
 import { listReviewQueue } from "../api/notes";
+import { isSimulationNote } from "../features/simulation/scope";
 import { useDisplayPrefs } from "../theme/useDisplayPrefs";
 import { useAsync } from "../utils/useAsync";
-import { utep } from "../theme/tokens";
+import { simulation, utep } from "../theme/tokens";
 import type { Role } from "../types";
 import BrandLogo from "./BrandLogo";
 import { visuallyHidden } from "../utils/visuallyHidden";
 
 export const SIDENAV_WIDTH = 232;
 
-type NavItem = { to: string; label: string; icon: ReactNode; badge?: number; tabId?: string };
+type NavItem = { to: string; label: string; icon: ReactNode; badge?: number; tabId?: string; simulation?: boolean };
 
 const ICON = {
   dashboard: <DashboardOutlined fontSize="small" />,
@@ -40,6 +42,7 @@ const ICON = {
   reports: <QueryStatsOutlined fontSize="small" />,
   cases: <MenuBookOutlined fontSize="small" />,
   lab: <MeetingRoomOutlined fontSize="small" />,
+  simulation: <MonitorHeartOutlined fontSize="small" />,
   teaching: <AssessmentOutlined fontSize="small" />,
   referrals: <ForwardToInboxOutlined fontSize="small" />,
 };
@@ -51,13 +54,19 @@ function useNav(): NavItem[] {
     () => (activeRole === "instructor" || activeRole === "course_coordinator") ? listReviewQueue(courseId, activeRole) : Promise.resolve([]),
     [user.id, activeRole, courseId],
   );
-  const pending = queue.data?.filter((q) => q.note.status === "pending_review").length ?? 0;
+  const waiting = queue.data?.filter((q) => q.note.status === "pending_review") ?? [];
+  // Class notes count on the Review queue, simulation notes on the Simulation page.
+  const pending = waiting.filter((q) => !isSimulationNote(q)).length;
+  const simPending = waiting.length - pending;
+  const sim: NavItem = { to: "/simulation", label: "Simulation", icon: ICON.simulation, simulation: true, badge: simPending };
 
   const byRole: Record<Role, NavItem[]> = {
     student: [
       { to: "/dashboard", label: "Dashboard", icon: ICON.dashboard },
       { to: "/patients", label: pharmacy ? "EMR" : "My Patients", icon: ICON.patients },
       { to: "/referrals", label: "Referrals", icon: ICON.referrals },
+      sim,
+      { to: "/grades", label: "My grades", icon: ICON.teaching },
       { to: "/my-activity", label: "My activity", icon: ICON.audit },
     ],
     instructor: [
@@ -65,6 +74,7 @@ function useNav(): NavItem[] {
       { to: "/review", label: "Review queue", icon: ICON.review, badge: pending },
       { to: "/patients", label: "Patients", icon: ICON.patients },
       { to: "/referrals", label: "Referrals", icon: ICON.referrals },
+      sim,
       { to: "/cases", label: "Cases", icon: ICON.cases },
       { to: "/lab-checkin", label: "Lab check-in", icon: ICON.lab },
       { to: "/teaching", label: "Grades and time", icon: ICON.teaching },
@@ -75,6 +85,7 @@ function useNav(): NavItem[] {
       { to: "/review", label: "Review queue", icon: ICON.review, badge: pending },
       { to: "/patients", label: "Patients", icon: ICON.patients },
       { to: "/referrals", label: "Referrals", icon: ICON.referrals },
+      sim,
       { to: "/cases", label: "Cases", icon: ICON.cases },
       { to: "/lab-checkin", label: "Lab check-in", icon: ICON.lab },
       { to: "/admin/roster", label: "Instructors", icon: ICON.roster },
@@ -186,16 +197,30 @@ function NavContent({ onNavigate, collapsed }: { onNavigate?: () => void; collap
             </>
           );
           const props = {
-            key: item.to,
             startIcon: item.icon,
             onClick: onNavigate,
             // Expanded, the visible text (plus the badge count) is the name. Collapsed, only the icon shows.
             "aria-label": collapsed ? (item.badge ? `${item.label}, ${item.badge} awaiting review` : item.label) : undefined,
             title: collapsed ? item.label : undefined,
-            sx: { ...itemSx, px: collapsed ? 1 : 1.75, justifyContent: collapsed ? "center" : "flex-start" },
+            sx: {
+              ...itemSx,
+              px: collapsed ? 1 : 1.75,
+              justifyContent: collapsed ? "center" : "flex-start",
+              // Simulation is its own red section, apart from class work.
+              ...(item.simulation && {
+                color: "#fff",
+                boxShadow: `inset 3px 0 0 ${simulation.red}`,
+                bgcolor: "rgba(198,40,40,0.28)",
+                "&:hover": { bgcolor: "rgba(198,40,40,0.42)", color: "#fff" },
+                "&.active": { bgcolor: simulation.red, color: "#fff", fontWeight: 700, boxShadow: "none" },
+                "&.active:hover": { bgcolor: simulation.redDark },
+                "& .nav-badge": { bgcolor: "#fff", color: simulation.red },
+              }),
+            },
           };
           return item.tabId ? (
             <Button
+              key={item.to}
               {...props}
               component={Link}
               to={item.to}
@@ -206,6 +231,7 @@ function NavContent({ onNavigate, collapsed }: { onNavigate?: () => void; collap
             </Button>
           ) : (
             <Button
+              key={item.to}
               {...props}
               component={NavLink}
               to={item.to}

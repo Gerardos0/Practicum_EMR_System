@@ -1,4 +1,5 @@
 import { useEffect, useState, type DependencyList } from "react";
+import { withFreshReads } from "../api/client";
 
 export function useAsync<T>(fn: () => Promise<T>, deps: DependencyList) {
   const [data, setData] = useState<T | undefined>();
@@ -9,7 +10,8 @@ export function useAsync<T>(fn: () => Promise<T>, deps: DependencyList) {
 
   useEffect(() => {
     let alive = true;
-    fn()
+    // A reload() asks the server again instead of reusing a recent answer.
+    (tick > 0 ? withFreshReads(fn) : fn())
       .then((d) => {
         if (alive) { setData(d); setError(undefined); }
       })

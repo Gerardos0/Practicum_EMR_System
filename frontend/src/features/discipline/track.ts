@@ -1,4 +1,4 @@
-import { listCoursesForUser } from "../../api/courses";
+import { listCoursesForUser, peekCourses } from "../../api/courses";
 import type { Course } from "../../types";
 import { useAsync } from "../../utils/useAsync";
 import { useSession } from "../auth/useSession";
@@ -24,6 +24,7 @@ export function trackForCourse(course: Pick<Course, "code" | "track"> | undefine
 export function useChartTrack(): ChartTrack {
   const { user, courseId, discipline } = useSession();
   const courses = useAsync(() => listCoursesForUser(), [user.id]);
-  const course = courses.data?.find((item) => item.id === courseId);
+  // The cached list answers on first render, so labels and layouts do not flip once it loads.
+  const course = (courses.data ?? peekCourses())?.find((item) => item.id === courseId);
   return trackForCourse(course, discipline);
 }

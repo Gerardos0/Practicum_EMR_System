@@ -36,7 +36,7 @@ function Reviewed({ at, by }: { at?: string | null; by?: string | null }) {
 }
 
 const INTRO: Record<ChartTrack, string> = {
-  general: "Rooming: take this visit's vitals, then confirm allergies and medications with the patient.",
+  general: "Intake: take this visit's vitals, then confirm allergies and medications with the patient.",
   pharmacy: "Medication history: take this visit's vitals, confirm allergies, then go through each medication with the patient.",
   physical_therapy: "Intake: have the patient rate their pain (add a Pain vital, 0-10), screen vitals if needed, and confirm allergies and medications.",
 };

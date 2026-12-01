@@ -459,6 +459,38 @@ class QueueItemOut(APIModel):
     patient: PatientOut
 
 
+class GradeCriterionOut(APIModel):
+    id: str
+    label: str
+    score: float | None = None
+    max_points: float | None = None
+    feedback: str = ""
+
+
+class MyGradeOut(APIModel):
+    """One row of a student's gradebook: an assigned chart or simulation and its latest note.
+
+    Scores appear only once the note is co-signed. A row without a note is an
+    assignment the student has not started.
+    """
+
+    note: NoteOut | None = None
+    patient_id: str = ""
+    patient_name: str
+    patient_mrn: str
+    mode: str = "assessment"
+    status: str = "not_started"
+    visit_type: str | None = None
+    reason: str | None = None
+    assigned_at: datetime | None = None
+    points_possible: float | None = None
+    released: bool
+    total: float | None = None
+    max_total: float | None = None
+    overall_feedback: str | None = None
+    criteria: list[GradeCriterionOut] = []
+
+
 class AppointmentOut(APIModel):
     id: str
     patient_id: str

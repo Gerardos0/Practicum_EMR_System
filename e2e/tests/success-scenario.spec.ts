@@ -27,9 +27,8 @@ test("student charts a visit and an instructor reviews it", async ({ page }) => 
     await expect(page.getByRole("heading", { name: "Diagnoses" })).toBeVisible();
   });
 
-  await test.step("student checks the patient in and records vitals", async () => {
-    await page.getByRole("button", { name: "Check in" }).click();
-    await expect(page.getByRole("button", { name: /room patient/i })).toBeVisible();
+  await test.step("student records vitals (class charts open in progress, no check-in)", async () => {
+    await expect(page.getByRole("button", { name: "Check in" })).toHaveCount(0);
     await page.getByRole("combobox", { name: "Label" }).fill("BP");
     await page.getByLabel("Value", { exact: true }).fill("142/88");
     await page.getByRole("button", { name: "Add", exact: true }).first().click();

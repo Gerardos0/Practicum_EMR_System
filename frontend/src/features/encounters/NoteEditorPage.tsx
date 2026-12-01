@@ -18,6 +18,7 @@ import { listCpt } from "../../api/reference";
 import { useAsync } from "../../utils/useAsync";
 import NoteStatusChip from "../../components/NoteStatusChip";
 import PageError from "../../components/PageError";
+import { SimulationBadge } from "../../components/SimulationMode";
 import PatientBanner from "../patients/components/PatientBanner";
 import BackLink from "../../components/BackLink";
 import ChartReference from "../patients/components/ChartReference";
@@ -29,6 +30,7 @@ import CourseRubricPanel from "./components/CourseRubricPanel";
 import AnswerKeyPanel from "./components/AnswerKeyPanel";
 import { defaultTemplateFor, diagnosesFromPatient, prefillFromPatient, templateName, templatesFor, TEMPLATES, type NoteTemplate } from "./noteTemplates";
 import { suggestionsFor } from "./suggestionPacks";
+import VisitHeader from "../simulationVisit/VisitHeader";
 
 type SaveState = "idle" | "saving" | "saved" | "error";
 
@@ -256,7 +258,10 @@ export default function NoteEditorPage() {
   const current = choices.find((item) => item.id === templateId);
 
   return (
-    <Stack spacing={2}>
+    <Box>
+      {/* Inside Visit Mode the note keeps the simulation bar, so the student never loses track of the mode. */}
+      {visitMode && patient.mode === "simulation" && <VisitHeader patient={patient} />}
+    <Stack spacing={2} sx={visitMode ? { px: { xs: 1.5, md: 2.5 }, py: 2 } : undefined}>
       <BackLink to={chartPath} label={visitMode || fromVisit ? "Return to visit" : "Return to chart"} />
 
       <PatientBanner patient={patient} compact />
@@ -502,7 +507,10 @@ export default function NoteEditorPage() {
         {/* Side panel */}
         <Stack spacing={2} sx={{ position: { lg: "sticky" }, top: { lg: 88 } }}>
           <Paper sx={{ p: 2.5 }}>
-            <Typography component="h2" variant="subtitle1" sx={{ mb: 1 }}>{isSimulation ? "Simulation note" : isAssessment ? "Submission" : "Practice note"}</Typography>
+            <Typography component="h2" variant="subtitle1" sx={{ mb: 1 }}>
+              {isSimulation ? "Simulation note" : isAssessment ? "Submission" : "Practice note"}
+              {isSimulation && <SimulationBadge sx={{ ml: 1, verticalAlign: "middle" }} />}
+            </Typography>
             <NoteProgress note={note} />
             {activeRole !== "student" && <CourseRubricPanel guide={guide.data} fileName={guide.data?.file_name} />}
             {activeRole === "student" && note.status === "cosigned" && (
@@ -574,5 +582,6 @@ export default function NoteEditorPage() {
         </DialogActions>
       </Dialog>
     </Stack>
+    </Box>
   );
 }

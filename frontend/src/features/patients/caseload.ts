@@ -1,8 +1,4 @@
 import type { PatientRow } from "../../api/patients";
-import type { EncounterStatus } from "../../types";
-
-const IN_CLINIC = new Set<EncounterStatus>(["In progress", "Checked in", "Roomed"]);
-
 export const CASELOAD_VIEWS = [
   {
     id: "assigned",
@@ -10,20 +6,6 @@ export const CASELOAD_VIEWS = [
     short: "Assigned",
     emptyTitle: "No assigned patients yet",
     emptyBody: "Your instructor will assign cases here.",
-  },
-  {
-    id: "simulations",
-    label: "Live simulations",
-    short: "Simulations",
-    emptyTitle: "No live simulations",
-    emptyBody: "When your instructor starts a simulation and assigns you, it shows up here.",
-  },
-  {
-    id: "in-clinic",
-    label: "In clinic now",
-    short: "In clinic",
-    emptyTitle: "No one is in clinic right now",
-    emptyBody: "Checked-in, roomed, and in-progress visits show up here.",
   },
   {
     id: "returned",
@@ -72,19 +54,13 @@ export function caseloadHref(view: CaseloadView, query = "") {
 }
 
 export function matchesCaseload(row: PatientRow, view: CaseloadView, userId?: string): boolean {
-  if (row.patient.mode === "case") return false;
+  // These are class work views. Simulation patients live on the Simulation page.
+  if (row.patient.mode === "case" || row.patient.mode === "simulation") return false;
   switch (view) {
     case "assigned":
       return row.patient.mode === "assessment" && (!userId || row.patient.ownerId === userId);
-    case "simulations":
-      return row.patient.mode === "simulation" && Boolean(row.patient.viewerStation);
     case "practice":
       return row.patient.mode === "practice";
-    case "in-clinic":
-      if (!IN_CLINIC.has(row.patient.status.encounter)) return false;
-      if (!userId) return true;
-      if (row.patient.mode === "simulation") return Boolean(row.patient.viewerStation);
-      return row.patient.mode === "practice" || row.patient.ownerId === userId;
     case "returned":
       return row.latestNote?.status === "returned";
     case "awaiting":

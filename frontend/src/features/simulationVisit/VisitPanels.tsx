@@ -21,11 +21,24 @@ const LUNG_FINDINGS: LungSoundFinding[] = ["clear", "crackles", "wheeze", "dimin
 
 interface Props {
   step: VisitStepId;
+  /** The visit note is co-signed. The simulation is over for this patient. */
+  closed?: boolean;
   patient: Patient;
   onChange: (patient: Patient) => void;
 }
 
-export default function VisitPanels({ step, patient: p, onChange }: Props) {
+export default function VisitPanels({ step, closed, patient: p, onChange }: Props) {
+  if (closed) {
+    return (
+      <Paper sx={card}>
+        <Typography component="h2" variant="h6" sx={titleSx}>Visit complete</Typography>
+        <Typography variant="body2" color="text.secondary">
+          The visit note was co-signed, so this simulation visit is closed. The student&apos;s score and feedback show on My grades.
+          Use a clarification note only if something new comes up.
+        </Typography>
+      </Paper>
+    );
+  }
   if (step === "review" || step === "vitals") {
     return (
       <Box sx={{ display: "grid", gap: 2.5 }}>

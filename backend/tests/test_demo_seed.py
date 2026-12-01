@@ -1,0 +1,137 @@
+"""The seeded demo keeps the clinic flow for simulation patients only."""
+import pytest
+from sqlalchemy import func, select
+
+from app.models.clinical import Patient, SimLabRoom, SimulationAssignment
+from app.models.user import Permission, User
+
+PRE_VISIT = {"Scheduled", "Checked in", "Roomed", "Waiting"}
+
+
+@pytest.mark.asyncio
+async def test_homework_charts_never_sit_in_the_clinic_flow(db_session):
+    rows = (await db_session.execute(
+        select(Patient.mrn, Patient.encounter_status).where(Patient.mode.in_(["assessment", "practice"]))
+    )).all()
+    assert rows
+    assert [mrn for mrn, status in rows if status in PRE_VISIT] == []
+
+
+@pytest.mark.asyncio
+async def test_seed_has_simulation_patients_in_each_clinic_stage(db_session):
+    sims = (await db_session.scalars(
+        select(Patient).where(Patient.mode == "simulation", Patient.mrn.like("SIM-%"))
+    )).all()
+    by_mrn = {row.mrn: row for row in sims}
+    assert by_mrn["SIM-1001"].encounter_status == "Checked in"
+    assert by_mrn["SIM-1002"].encounter_status == "Roomed"
+    assert by_mrn["SIM-1003"].encounter_status == "Scheduled"
+    for row in by_mrn.values():
+        assert row.simulation_phase == "waiting_vitals"
+        station = await db_session.scalar(
+            select(SimulationAssignment.station).where(SimulationAssignment.patient_id == row.id)
+        )
+        assert station == "nurse"
+
+
+@pytest.mark.asyncio
+async def test_seed_uses_realistic_names(db_session):
+    names = (await db_session.execute(select(Patient.first_name, Patient.last_name, Patient.practice_label))).all()
+    text = " ".join(f"{first} {last} {label or ''}" for first, last, label in names).lower()
+    for junk in ("einstein", "stark", "maximoff", "test patient", "kamar-taj"):
+        assert junk not in text
+    emails = (await db_session.scalars(select(User.email))).all()
+    assert not any("parker" in email or "murdock" in email for email in emails)
+
+
+@pytest.mark.asyncio
+async def test_reset_clears_people_and_charts_but_keeps_reference_data(db_session):
+    from app.scripts.seed import reset_counts, reset_demo_data
+
+    counts = await reset_counts(db_session)
+    assert counts["patients"] > 0 and counts["users"] > 0
+    assert "sim_lab_rooms" not in counts and "permissions" not in counts
+
+    await reset_demo_data(db_session)
+
+    assert await db_session.scalar(select(func.count()).select_from(Patient)) == 0
+    assert await db_session.scalar(select(func.count()).select_from(User)) == 0
+    assert await db_session.scalar(select(func.count()).select_from(SimLabRoom)) > 0
+    assert await db_session.scalar(select(func.count()).select_from(Permission)) > 0
+
+
+@pytest.mark.asyncio
+async def test_clarissa_has_two_graded_assignments(db_session):
+    from app.models.clinical import ClinicalNote
+
+    clarissa = await db_session.scalar(select(User).where(User.email == "clarissa.dominguez@miners.utep.edu"))
+    charts = (await db_session.scalars(
+        select(Patient).where(Patient.owner_id == clarissa.id, Patient.deleted_at.is_(None))
+    )).all()
+    assert sorted(row.mrn for row in charts) == ["TR-10030-CD", "TR-10112-CD"]
+    for chart in charts:
+        notes = (await db_session.scalars(
+            select(ClinicalNote).where(
+                ClinicalNote.patient_id == chart.id,
+                ClinicalNote.author_id == clarissa.id,
+                ClinicalNote.archived.is_(False),
+            )
+        )).all()
+        assert [note.status for note in notes] == ["cosigned"]
+        assert len(notes[0].rubric_scores["criteria"]) == 5
+        assert notes[0].rubric_scores["overall_feedback"]
+        assert chart.encounter_status == "Checked out"
+
+
+@pytest.mark.asyncio
+async def test_demo_keeps_a_short_list_of_practice_charts(db_session):
+    from app.models.clinical import Course
+
+    rows = (await db_session.execute(
+        select(Course.code, Patient.mrn)
+        .join(Course, Course.id == Patient.course_id)
+        .where(Patient.mode == "practice", Patient.deleted_at.is_(None))
+    )).all()
+    by_course: dict[str, set[str]] = {}
+    for code, mrn in rows:
+        by_course.setdefault(code, set()).add(mrn)
+    assert by_course["PHAR 5320"] == {"TR-20001", "TR-20003", "TR-20004", "TR-20005"}
+    assert by_course["PHYT 6310"] == {"TR-20002", "TR-20021"}
+
+
+@pytest.mark.asyncio
+async def test_review_queue_has_no_one_line_filler(db_session):
+    from app.models.clinical import ClinicalNote
+
+    rows = (await db_session.execute(
+        select(Patient.mrn, ClinicalNote.content)
+        .join(Patient, Patient.id == ClinicalNote.patient_id)
+        .where(
+            Patient.deleted_at.is_(None),
+            ClinicalNote.archived.is_(False),
+            ClinicalNote.status.in_(["pending_review", "returned", "cosigned"]),
+        )
+    )).all()
+    assert rows
+    filler = {"Follow-up from last week.", "Student plan is too thin.", "Pain with the activity that brought them in.", "Still limited."}
+    assert [mrn for mrn, content in rows if set((content or {}).values()) & filler] == []
+
+
+@pytest.mark.asyncio
+async def test_startup_renames_placeholder_records_from_older_seeds(db_session):
+    from app.scripts.seed import _legacy_cleanup
+
+    student = await db_session.scalar(select(User).where(User.email == "mateo.flores@miners.utep.edu"))
+    student.email, student.first_name, student.last_name = "peter.parker@miners.utep.edu", "Peter", "Parker"
+    chart = await db_session.scalar(select(Patient).where(Patient.mrn == "TR-10057-DR"))
+    chart.first_name, chart.last_name = "Albert", "Einstein"
+    rosa = await db_session.scalar(select(Patient).where(Patient.mrn == "TR-20001"))
+    rosa.practice_label, rosa.encounter_status = "Test Patient A", "Checked in"
+    await db_session.flush()
+
+    await _legacy_cleanup(db_session)
+
+    assert (student.email, student.first_name, student.last_name) == ("mateo.flores@miners.utep.edu", "Mateo", "Flores")
+    assert (chart.first_name, chart.last_name) == ("Arturo", "Escobedo")
+    assert rosa.practice_label == "Practice: Hypertension"
+    assert rosa.encounter_status == "In progress"

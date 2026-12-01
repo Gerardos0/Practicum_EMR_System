@@ -48,6 +48,9 @@ export default function NoteReviewPage() {
   if (load.error) return <PageError error={load.error} />;
   if (!load.data) return <LinearProgress aria-label="Loading note" />;
   const { note, patient } = load.data;
+  // Simulation notes are reviewed from the Simulation page, class notes from the review queue.
+  const isSim = note.mode === "simulation" || patient.mode === "simulation";
+  const backTo = isSim ? "/simulation" : "/review";
   const pending = note.status === "pending_review";
   const canReview = can(activeRole, "note:cosign");
 
@@ -68,7 +71,7 @@ export default function NoteReviewPage() {
       const flash = kind === "cosign"
         ? `Co-signed ${note.authorName}'s note.`
         : `Returned ${note.authorName}'s note for revision.`;
-      navigate("/review", { replace: true, state: { flash } });
+      navigate(backTo, { replace: true, state: { flash } });
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -79,8 +82,8 @@ export default function NoteReviewPage() {
   return (
     <Stack spacing={2}>
       <BackLink
-        to={activeRole === "admin" ? `/patients/${patient.id}` : "/review"}
-        label={activeRole === "admin" ? "Return to chart" : "Return to review queue"}
+        to={activeRole === "admin" ? `/patients/${patient.id}` : backTo}
+        label={activeRole === "admin" ? "Return to chart" : isSim ? "Return to simulation" : "Return to review queue"}
       />
 
       <PatientBanner patient={patient} compact />

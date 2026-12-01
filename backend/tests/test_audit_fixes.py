@@ -33,6 +33,20 @@ async def _fresh_assessment(client, instructor, course: str, student_email: str)
     return assigned.json(), {"headers": student, "session": me}
 
 
+
+FLOW = ["Scheduled", "Checked in", "Roomed", "In progress", "Checked out"]
+
+
+async def _walk_visit_to(client, headers, patient_id: str, target: str) -> None:
+    """Move a chart's visit one step at a time from wherever it is to target (seeds start charts at different steps)."""
+    chart = (await client.get(f"/api/v1/patients/{patient_id}", headers=headers, params={"role": "student"})).json()
+    current = chart["status"]["encounter"]
+    for step in FLOW[FLOW.index(current) + 1 : FLOW.index(target) + 1]:
+        moved = await client.patch(
+            f"/api/v1/patients/{patient_id}/status", headers=headers, params={"role": "student"}, json={"encounter": step}
+        )
+        assert moved.status_code == 200, moved.text
+
 @pytest.mark.asyncio
 async def test_practice_reset_clears_orders_referrals_extra_visits_and_placement(client):
     instructor, _ = await login(client, "gerardo.sillas@utep.edu")
@@ -40,12 +54,9 @@ async def test_practice_reset_clears_orders_referrals_extra_visits_and_placement
     course = await course_id(client, instructor, "PHAR 5320")
     rosa = await patient_by_mrn(client, instructor, course, "instructor", "TR-20001")
     start_visits = len(rosa["visits"])
+    start_status = rosa["status"]["encounter"]
 
-    for step in ("Roomed", "In progress", "Checked out"):
-        moved = await client.patch(
-            f"/api/v1/patients/{rosa['id']}/status", headers=student, params={"role": "student"}, json={"encounter": step}
-        )
-        assert moved.status_code == 200, moved.text
+    await _walk_visit_to(client, student, rosa["id"], "Checked out")
     second = await client.post(f"/api/v1/patients/{rosa['id']}/encounters", headers=student, params={"role": "student"})
     assert second.status_code == 200, second.text
     added = await client.post(
@@ -81,7 +92,7 @@ async def test_practice_reset_clears_orders_referrals_extra_visits_and_placement
     assert reset.status_code == 204, reset.text
 
     after = (await client.get(f"/api/v1/patients/{rosa['id']}", headers=instructor, params={"role": "instructor"})).json()
-    assert after["status"]["encounter"] == "Checked in"
+    assert after["status"]["encounter"] == start_status
     assert len(after["visits"]) == start_visits
     assert not any(item["substance"] == "Peanuts" for item in after["allergies"])
     assert any(med["name"] == "Lisinopril" for med in after["medications"])
@@ -665,11 +676,7 @@ async def test_rooming_review_marks_the_current_visit_and_reset_clears_it(client
     assert visit["allergiesReviewedAt"] and visit["medsReviewedAt"]
 
     # A new visit starts unreviewed, and reviewing before check-in is refused.
-    for step in ("Roomed", "In progress", "Checked out"):
-        moved = await client.patch(
-            f"/api/v1/patients/{rosa['id']}/status", headers=student, params={"role": "student"}, json={"encounter": step}
-        )
-        assert moved.status_code == 200, moved.text
+    await _walk_visit_to(client, student, rosa["id"], "Checked out")
     after_checkout = await client.post(url, headers=student, params={"role": "student"}, json={"section": "allergies"})
     assert after_checkout.status_code == 409
     second = await client.post(f"/api/v1/patients/{rosa['id']}/encounters", headers=student, params={"role": "student"})
@@ -804,7 +811,7 @@ async def test_therapy_baseline_copies_to_the_student_and_only_they_chart_on_it(
     assert mine.status_code == 200, mine.text
     assert len(mine.json()["therapyRecords"]) == 2
 
-    peer, _ = await login(client, "bucky.barnes@miners.utep.edu")
+    peer, _ = await login(client, "carlos.mendoza@miners.utep.edu")
     denied = await client.post(f"/api/v1/patients/{chart['id']}/therapy", headers=peer, params={"role": "student"}, json={
         "kind": "measure", "category": "mmt", "label": "Quadriceps", "value": "5/5",
     })
@@ -846,7 +853,7 @@ async def test_medication_history_records_what_the_patient_takes(client):
 
 
 @pytest.mark.asyncio
-async def test_assigned_copy_and_its_visit_start_scheduled(client):
+async def test_assigned_copy_and_its_visit_start_in_progress(client):
     instructor, _ = await login(client, "gerardo.sillas@utep.edu")
     course = await course_id(client, instructor, "PHAR 5320")
     created = await client.post(
@@ -866,8 +873,9 @@ async def test_assigned_copy_and_its_visit_start_scheduled(client):
     assert copy.status_code == 200, copy.text
     body = copy.json()
     current = next(v for v in body["visits"] if v["current"])
-    assert body["status"]["encounter"] == "Scheduled"
-    assert current["status"] == "Scheduled"
+    # Homework has no check-in or rooming: chart and visit both start In progress, whatever the case master says.
+    assert body["status"]["encounter"] == "In progress"
+    assert current["status"] == "In progress"
 
 
 def test_password_policy_blocks_weak_choices():

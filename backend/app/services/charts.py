@@ -698,7 +698,8 @@ async def assign_case(
         chief_complaint=source.chief_complaint,
         hpi=source.hpi,
         lifecycle=source.lifecycle,
-        encounter_status="Scheduled",
+        # Homework charts have no check-in or rooming (simulation does); a new copy starts In progress.
+        encounter_status="In progress",
         care_setting=source.care_setting,
         program=source.program,
         past_medical_history=source.past_medical_history,
@@ -729,9 +730,8 @@ async def assign_case(
         encounters=[make_encounter(
             visit_type=source.encounter.type if source.encounter else "Office visit",
             when=date.today(),
-            # A newly assigned copy is a new visit: the chart and its visit both start Scheduled (B-17),
-            # so the student runs check-in themselves.
-            status="Scheduled",
+            # The chart and its visit share one status (B-17).
+            status="In progress",
             care_setting=source.care_setting,
             chief_complaint=source.chief_complaint,
             unit=source.unit,

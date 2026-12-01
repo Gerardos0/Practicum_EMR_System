@@ -6,7 +6,7 @@ import { freshAssignedCase, openChart, signIn } from "./helpers";
  * Physical therapy runs a different visit from pharmacy: intake (pain, allergies, medications), tests and
  * measures, goals and plan of care, treatment with minutes, then the daily note filled from the flowsheet.
  */
-const STUDENT = "bucky.barnes@miners.utep.edu";
+const STUDENT = "carlos.mendoza@miners.utep.edu";
 const INSTRUCTOR = "gerardo.sillas@utep.edu";
 const COURSE = "PHYT 6310";
 
@@ -23,26 +23,24 @@ test("PT student runs an evaluation visit from the PT flowsheet", async ({ page 
     await expect(page.getByRole("tab", { name: "Rehab flowsheet" })).toBeVisible();
     await expect(page.getByRole("tab", { name: "Enter orders" })).toHaveCount(0);
     await page.getByRole("region", { name: "Visit progress" }).getByRole("link", { name: "Start visit" }).click();
-    for (const step of ["Check in", "Intake", "Tests & measures", "Goals & plan of care", "Treatment", "Note", "Sign & route", "Checkout"]) {
+    for (const step of ["Intake", "Tests & measures", "Goals & plan of care", "Treatment", "Note", "Sign & route", "Follow-up"]) {
       await expect(railStep(page, step)).toBeVisible();
     }
     await expect(railStep(page, "Orders")).toHaveCount(0);
   });
 
   await test.step("intake: pain rating, allergies, medications", async () => {
-    await footer(page, "Check in").click();
-    await expect(footer(page, "Finish intake")).toBeDisabled();
+    await expect(page.getByText(/Still to do: record a pain rating/).first()).toBeVisible();
     await page.getByRole("combobox", { name: "Label" }).fill("Pain");
     await page.getByLabel("Value", { exact: true }).fill("6/10");
     await page.getByRole("button", { name: "Add vital" }).click();
     await page.getByRole("button", { name: "Mark allergies reviewed" }).click();
     await page.getByRole("button", { name: "Mark medications reviewed" }).click();
-    await footer(page, "Finish intake").click();
     await expect(railStep(page, "Intake")).toContainText("Done");
   });
 
   await test.step("tests and measures", async () => {
-    await footer(page, "Start visit").click();
+    await footer(page, "Continue: Tests & measures").click();
     const form = page.getByRole("group", { name: "Record a measure" });
     await form.getByRole("combobox", { name: "Kind of measure" }).click();
     await page.getByRole("option", { name: "Special test" }).click();

@@ -42,6 +42,7 @@ export default function TrackerRow({
       primary={primary ?? visitLine(p)}
       secondary={secondary ?? (p.chiefComplaint || "No chief complaint")}
       highlight={abnormal}
+      simulation={p.mode === "simulation"}
       onOpen={onOpen}
       ariaLabel={`Open chart for ${p.lastName}, ${p.firstName}${abnormal ? ", abnormal results" : ""}`}
       note={(

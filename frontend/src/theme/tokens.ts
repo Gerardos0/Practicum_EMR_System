@@ -65,3 +65,11 @@ export const brandAtmosphere = `
 
 /** Thin accent rule — replaces the diagonal candy stripe as primary branding. */
 export const brandAccentBar = `linear-gradient(90deg, ${utep.orange} 0%, ${utep.orange} 28%, transparent 28%)`;
+
+/** Simulation work is always marked in red so it never reads as a class assignment. */
+export const simulation = {
+  red: "#C62828",
+  redDark: "#8E1B1B",
+  soft: "#FDECEC",
+  softHover: "#FADADA",
+};
