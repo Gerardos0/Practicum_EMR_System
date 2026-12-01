@@ -101,7 +101,7 @@ export default function PatientListPage() {
             panelId="caseload-panel"
             value={view}
             onChange={(id) => selectCategory(id as CaseloadView)}
-            tabs={CASELOAD_VIEWS.map((item) => ({
+            tabs={CASELOAD_VIEWS.filter((item) => item.id !== "in-clinic" || item.id === view || clinical.some((r) => r.patient.mode === "simulation")).map((item) => ({
               id: item.id,
               label: item.short,
               count: searched.filter((row) => matchesCaseload(row, item.id, scopeId)).length,
@@ -147,6 +147,7 @@ export default function PatientListPage() {
       ) : (
         <StatusBoard
           rows={searched}
+          hasSimulation={clinical.some((r) => r.patient.mode === "simulation")}
           query={query}
           onAssign={() => setAssignOpen(true)}
           onReset={setResetTarget}

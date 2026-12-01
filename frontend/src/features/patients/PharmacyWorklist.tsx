@@ -16,6 +16,8 @@ interface Props {
   onAssign: () => void;
   onReset: (row: PatientRow) => void;
   onUnassign: (row: PatientRow) => void;
+  /** Show the sim waiting / checked in / room tabs. Off when the course has no simulation patients. */
+  hasSimulation?: boolean;
 }
 
 type BoardList = "mine" | "checked" | "room" | "waiting";
@@ -26,7 +28,7 @@ function parseList(value: string | null): BoardList | undefined {
   return LISTS.find((id) => id === value);
 }
 
-export default function PharmacyWorklist({ rows, query, onAssign, onReset, onUnassign }: Props) {
+export default function PharmacyWorklist({ rows, query, onAssign, onReset, onUnassign, hasSimulation }: Props) {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const { user, activeRole } = useSession();
@@ -43,7 +45,7 @@ export default function PharmacyWorklist({ rows, query, onAssign, onReset, onUna
     .filter((row) => (isStudent ? isAssignedTo(row.patient, user.id) : Boolean(row.patient.ownerId)))
     .sort(byPatientName);
 
-  const lists: { id: BoardList; label: string; rows: PatientRow[]; emptyTitle: string; emptyBody: string }[] = [
+  const allLists: { id: BoardList; label: string; rows: PatientRow[]; emptyTitle: string; emptyBody: string }[] = [
     {
       id: "mine",
       label: isStudent ? "My list" : "Assigned",
@@ -73,6 +75,9 @@ export default function PharmacyWorklist({ rows, query, onAssign, onReset, onUna
       emptyBody: "Roomed and in-progress simulation visits show up here.",
     },
   ];
+  // Check-in, waiting room and rooming belong to simulation only. Class work never shows them.
+  const showClinic = hasSimulation ?? rows.some((row) => row.patient.mode === "simulation");
+  const lists = showClinic ? allLists : allLists.filter((list) => list.id === "mine");
   const current = lists.find((list) => list.id === active) ?? lists[0];
   const selected = current.rows.find((row) => row.patient.id === picked) ?? current.rows[0];
 
@@ -88,7 +93,7 @@ export default function PharmacyWorklist({ rows, query, onAssign, onReset, onUna
         ariaLabel="Pharmacy lists"
         idPrefix="pharmacy-tab"
         panelId="pharmacy-panel"
-        value={active}
+        value={current.id}
         onChange={(id) => select(id as BoardList)}
         tabs={lists.map((list) => ({ id: list.id, label: list.label, count: list.rows.length }))}
         action={canAssign ? (

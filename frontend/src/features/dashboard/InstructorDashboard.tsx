@@ -77,13 +77,15 @@ export default function InstructorDashboard() {
           to="/review?status=returned"
           icon={<ReplayOutlined fontSize="small" />}
         />
-        <StatCard
-          label="Simulation patients in clinic"
-          value={inClinic.length}
-          tone="navySoft"
-          to="/patients?list=room"
-          icon={<PeopleAltOutlined fontSize="small" />}
-        />
+        {rows.some((r) => r.patient.mode === "simulation") && (
+          <StatCard
+            label="Simulation patients in clinic"
+            value={inClinic.length}
+            tone="navySoft"
+            to="/patients?list=room"
+            icon={<PeopleAltOutlined fontSize="small" />}
+          />
+        )}
         <StatCard
           label="Flagged labs"
           value={flagged.length}

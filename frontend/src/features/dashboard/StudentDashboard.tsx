@@ -64,13 +64,15 @@ export default function StudentDashboard() {
           to={caseloadHref("simulations")}
           icon={<MonitorHeartOutlined fontSize="small" />}
         />
-        <StatCard
-          label="Sim clinic now"
-          value={inProgress.length}
-          tone="orangeSoft"
-          to={caseloadHref("in-clinic")}
-          icon={<PeopleAltOutlined fontSize="small" />}
-        />
+        {simulations.length > 0 && (
+          <StatCard
+            label="Sim clinic now"
+            value={inProgress.length}
+            tone="orangeSoft"
+            to={caseloadHref("in-clinic")}
+            icon={<PeopleAltOutlined fontSize="small" />}
+          />
+        )}
         <StatCard
           label="Returned notes"
           value={returned.length}

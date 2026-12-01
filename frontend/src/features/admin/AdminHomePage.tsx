@@ -78,6 +78,7 @@ export default function AdminHomePage() {
         </Panel>
       </Box>
 
+      {(board.error || checkedIn.length > 0) && (
       <Panel fill simulation title="Simulation check-ins" flush={checkedIn.length > 0}>
         {board.error ? (
           <Typography color="error">The checked-in list could not be loaded.</Typography>
@@ -91,6 +92,7 @@ export default function AdminHomePage() {
           </Box>
         )}
       </Panel>
+      )}
     </Box>
   );
 }

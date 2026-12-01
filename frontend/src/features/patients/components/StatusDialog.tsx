@@ -39,9 +39,11 @@ export default function StatusDialog({ patient, open, onClose, onSave }: Props) 
           <TextField select label="Record" value={s.lifecycle} onChange={(e) => setS({ ...s, lifecycle: e.target.value as LifecycleStatus })}>
             {LIFECYCLE.map((v) => <MenuItem key={v} value={v}>{v}</MenuItem>)}
           </TextField>
-          <TextField select label="Visit" value={s.encounter} onChange={(e) => setS({ ...s, encounter: e.target.value as EncounterStatus })}>
-            {ENCOUNTER.map((v) => <MenuItem key={v} value={v}>{v}</MenuItem>)}
-          </TextField>
+          {patient.mode === "simulation" && (
+            <TextField select label="Visit" value={s.encounter} onChange={(e) => setS({ ...s, encounter: e.target.value as EncounterStatus })}>
+              {ENCOUNTER.map((v) => <MenuItem key={v} value={v}>{v}</MenuItem>)}
+            </TextField>
+          )}
           <TextField select label="Care setting" value={s.careSetting} onChange={(e) => setS({ ...s, careSetting: e.target.value as CareSetting })}>
             {SETTING.map((v) => <MenuItem key={v} value={v}>{v}</MenuItem>)}
           </TextField>
