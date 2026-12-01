@@ -206,6 +206,7 @@ async def _seed_courses_and_people(db, roles, disciplines, password: str | None)
     await _more_demo(db, phar, daniel, clarissa, ana, gerardo, pharmacy, therapy)
     await _mixed_names(db, phar, pt, daniel, luis, gerardo, joe, pharmacy, therapy, hashed)
     await _simulations(db, gerardo)
+    await _clarissa_pt_charts(db)
     await _clarissa_work(db, gerardo)
     await _ensure_fresh_pharmacy_visit(db, phar, gerardo)
     await _retire_clutter(db)
@@ -1923,6 +1924,70 @@ CLARISSA_DONE = (
         "cosign_comment": "Co-signed. Nice job addressing his statin worries.",
     },
 )
+# Clarissa's second course (PHYT 6310, Clinical Practice I): two graded PT daily notes.
+CLARISSA_PT = (
+    {
+        "mrn": "TR-63001-CD", "first": "Teresa", "last": "Molina", "dob": "1968-03-11", "sex": "Female",
+        "cc": "Three weeks after a right total knee replacement. Stiff in the mornings, using a cane outside.",
+        "med": ("Acetaminophen", "500 mg", "PO", "Every 6 hours as needed", "Knee pain after surgery"),
+        "problem": ("Presence of right artificial knee joint", "Z96.651"),
+        "allergy": ("Codeine", "Nausea", "mild"),
+        "vitals": ("128/78 mmHg", "76 bpm"),
+        "template": "pt_daily_soap", "discipline": "physical_therapy",
+        "content": {
+            "visit_number": "4",
+            "subjective": "Pain 4/10 at rest, 6/10 on stairs (was 7/10 last week). Stiff for about 30 minutes each morning. Doing her home exercises twice a day. Wants to walk her granddaughter to school without the cane.",
+            "measures": "R knee AROM 5 to 98 degrees (last visit 10 to 90). Quad lag 5 degrees on straight leg raise. Gait: cane in left hand, reduced R knee flexion in swing, 10 m walk 0.82 m/s. Incision healed, mild swelling, no calf tenderness or redness.",
+            "interventions": "Stationary bike 8 min for range of motion. Patellar mobilization and R knee flexion/extension mobilization 10 min. Quad sets, short arc quads, heel slides 3x10. Step-ups on a 4 inch step 2x10 with rail. Gait training without the cane indoors 5 min, contact guard. Ice 10 min at the end.",
+            "progress": "Gained 13 degrees of total motion this week and stair pain is down. On track for the 4-week goal of 0 to 110 degrees. Still needs skilled care for quad strength and gait.",
+            "plan": "Continue 3 times a week. Progress step height and start wall sits next visit. Wean the cane indoors this week. HEP updated with prone hangs for extension. Call the surgeon if swelling, redness or calf pain increases.",
+        },
+        "diagnoses": [
+            {"code": "Z96.651", "label": "Presence of right artificial knee joint"},
+            {"code": "M25.661", "label": "Stiffness of right knee"},
+        ],
+        "signed": datetime(2026, 10, 8, 17, 20, tzinfo=timezone.utc),
+        "cosigned": datetime(2026, 10, 9, 8, 50, tzinfo=timezone.utc),
+        "scores": [
+            ("subjective", 19, "Good pain trend and a functional goal in her own words."),
+            ("objective", 18, "Strong measures. Add the assistance level for the step-ups."),
+            ("assessment", 19, "Clear link between the gains and the goals, and the skilled need is stated."),
+            ("plan", 18, "Good progression. Give a target date for weaning the cane outdoors."),
+            ("safety", 19, "DVT screen and when to call the surgeon are documented."),
+        ],
+        "overall": "Excellent daily note. Measurable, goal-directed and safe. Keep writing the assistance level for every activity.",
+        "cosign_comment": "Co-signed. Very good post-op documentation.",
+    },
+    {
+        "mrn": "TR-63002-CD", "first": "Ruben", "last": "Castillo", "dob": "1985-07-22", "sex": "Male",
+        "cc": "Right shoulder pain when he reaches overhead at work. Third visit.",
+        "med": ("Naproxen", "220 mg", "PO", "Twice daily as needed", "Shoulder pain"),
+        "problem": ("Impingement syndrome of right shoulder", "M75.41"),
+        "allergy": None,
+        "vitals": ("124/80 mmHg", "72 bpm"),
+        "template": "pt_daily_soap", "discipline": "physical_therapy",
+        "content": {
+            "visit_number": "3",
+            "subjective": "Pain 3/10 at rest, 5/10 reaching to the top shelf at the warehouse (was 6/10). Sleeping on his right side again two nights this week. Did the band exercises most days.",
+            "measures": "R shoulder flexion 160 degrees, abduction 150 degrees with a painful arc from 90 to 120. Hawkins-Kennedy positive. ER strength 4/5, scaption 4-/5. Posture: rounded shoulders.",
+            "interventions": "Posterior capsule stretch and thoracic extension over a foam roll 10 min. Scapular retraction and band external rotation 3x12. Scaption to 90 degrees with 1 lb 2x10. Reviewed lifting with the load close to his body.",
+            "progress": "Pain with reaching is improving and sleep is better. Strength still limits overhead work.",
+            "plan": "Continue twice a week for 4 weeks. Add prone Y and T next visit. HEP: band ER and retraction daily.",
+        },
+        "diagnoses": [{"code": "M75.41", "label": "Impingement syndrome of right shoulder"}],
+        "signed": datetime(2026, 10, 21, 16, 10, tzinfo=timezone.utc),
+        "cosigned": datetime(2026, 10, 22, 9, 25, tzinfo=timezone.utc),
+        "scores": [
+            ("subjective", 17, "Good work-related detail. Add how long he can work overhead before pain starts."),
+            ("objective", 17, "Measures are solid. Note sets, reps and resistance for every exercise."),
+            ("assessment", 18, "Reasonable interpretation. Tie it back to his return-to-work goal."),
+            ("plan", 16, "Add measurable goals with dates (ROM, strength, pain at work)."),
+            ("safety", 18, "Good body mechanics teaching. Document that you screened for neck involvement."),
+        ],
+        "overall": "Good note with useful measures. Next time, write measurable goals with dates in the plan.",
+        "cosign_comment": "Co-signed. Add measurable goals going forward.",
+    },
+)
 # Notes older than this came from earlier seeds. Newer ones are real demo work and are never touched.
 SEED_CUTOFF = datetime(2026, 11, 1, tzinfo=timezone.utc)
 CLARISSA_RETIRED = ("TR-CASE-MAYA-CD", "TR-10057-CD")
@@ -2069,12 +2134,44 @@ async def _demo_practice(db) -> None:
     await db.flush()
 
 
+async def _clarissa_pt_charts(db) -> None:
+    """Enroll Clarissa in PHYT 6310 and give her two PT charts (graded by _clarissa_work)."""
+    clarissa = await _user_by_email(db, CLARISSA)
+    pt = await db.scalar(select(Course).where(Course.code == "PHYT 6310").order_by(Course.term.desc()))
+    therapy = await db.scalar(select(Discipline).where(Discipline.code == "physical_therapy"))
+    student = await db.scalar(select(Role).where(Role.code == "student"))
+    if not all([clarissa, pt, therapy, student]):
+        return
+    await _member(db, clarissa, pt, student, therapy)
+    for item in CLARISSA_PT:
+        found = await db.scalar(select(Patient.id).where(Patient.mrn == item["mrn"]))
+        if found is not None:
+            continue
+        row = await _ensure_chart(db, item["mrn"], lambda item=item: _patient(
+            mrn=item["mrn"], first=item["first"], last=item["last"], dob=item["dob"], sex=item["sex"],
+            pronouns="she/her" if item["sex"] == "Female" else "he/him",
+            course=pt, mode="assessment", case_key=item["mrn"].lower(), owner=clarissa,
+            cc=item["cc"], hpi=item["cc"], lifecycle="Active", encounter_status="In progress",
+            care="Outpatient", family="Noncontributory.", surgical="None.",
+            social="Lives in El Paso. No tobacco.", encounter_type="PT evaluation",
+        ))
+        await db.refresh(row, attribute_names=list(_CHART_TREE))
+        name, dose, route, frequency, indication = item["med"]
+        _maybe_med(row, name, dose=dose, route=route, frequency=frequency, indication=indication)
+        _maybe_problem(row, item["problem"][0], code=item["problem"][1], since="2026")
+        if item["allergy"]:
+            _maybe_allergy(row, *item["allergy"])
+        _maybe_vital(row, "BP", item["vitals"][0])
+        _maybe_vital(row, "Pulse", item["vitals"][1])
+    await db.flush()
+
+
 async def _clarissa_work(db, reviewer: User) -> None:
     clarissa = await _user_by_email(db, CLARISSA)
     pharmacy = await db.scalar(select(Discipline).where(Discipline.code == "pharmacy"))
     if clarissa is None or pharmacy is None:
         return
-    for item in CLARISSA_DONE:
+    for item in (*CLARISSA_DONE, *CLARISSA_PT):
         chart = await db.scalar(select(Patient).where(Patient.mrn == item["mrn"], Patient.owner_id == clarissa.id))
         if chart is None:
             continue
@@ -2093,9 +2190,12 @@ async def _clarissa_work(db, reviewer: User) -> None:
             if row is not note and (row.created_at is None or row.created_at < SEED_CUTOFF):
                 row.archived = True
         if note is None:
+            discipline = pharmacy
+            if item.get("discipline", "pharmacy") != "pharmacy":
+                discipline = await db.scalar(select(Discipline).where(Discipline.code == item["discipline"]))
             note = ClinicalNote(
-                patient_id=chart.id, encounter_id=chart.encounter.id, template_id="pharmacy_mtm",
-                author_id=clarissa.id, discipline_id=pharmacy.id, mode="assessment",
+                patient_id=chart.id, encounter_id=chart.encounter.id, template_id=item.get("template", "pharmacy_mtm"),
+                author_id=clarissa.id, discipline_id=discipline.id, mode="assessment",
                 created_at=item["signed"],
             )
             db.add(note)
@@ -2416,6 +2516,7 @@ async def ensure_live_demo() -> None:
         await _ensure_fresh_pt_visit(db, andre, pt, gerardo)
         await _ensure_fresh_pharmacy_visit(db, phar, gerardo)
         await _simulations(db, gerardo)
+        await _clarissa_pt_charts(db)
         await _clarissa_work(db, gerardo)
         await _retire_clutter(db)
         await _demo_practice(db)
