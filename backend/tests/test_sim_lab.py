@@ -102,7 +102,7 @@ async def test_instructor_assigns_student_sees_mine_and_clear(client):
 async def test_reserved_bed_cannot_be_assigned_twice(client):
     instructor, _ = await login(client, "gerardo.sillas@utep.edu")
     _, daniel = await login(client, "daniel.reyes@miners.utep.edu")
-    _, peter = await login(client, "peter.parker@miners.utep.edu")
+    _, mateo = await login(client, "mateo.flores@miners.utep.edu")
     course = await course_id(client, instructor, "PHAR 5320")
     today = date.today().isoformat()
     rooms = await client.get(
@@ -125,7 +125,7 @@ async def test_reserved_bed_cannot_be_assigned_twice(client):
         f"/api/v1/courses/{course}/sim-lab/assignments",
         headers=instructor,
         params={"role": "instructor"},
-        json={"userId": peter["user"]["id"], "roomId": room_109["id"], "sessionDate": today, "bed": "C"},
+        json={"userId": mateo["user"]["id"], "roomId": room_109["id"], "sessionDate": today, "bed": "C"},
     )
     assert taken.status_code == 409, taken.text
 
@@ -147,7 +147,7 @@ async def test_reserved_bed_cannot_be_assigned_twice(client):
         headers=instructor,
         params={"role": "instructor"},
         json={
-            "userId": peter["user"]["id"],
+            "userId": mateo["user"]["id"],
             "roomId": room_106["id"],
             "sessionDate": today,
             "bed": "A",
@@ -160,7 +160,7 @@ async def test_reserved_bed_cannot_be_assigned_twice(client):
         headers=instructor,
         params={"role": "instructor"},
         json={
-            "userId": peter["user"]["id"],
+            "userId": mateo["user"]["id"],
             "roomId": room_106["id"],
             "sessionDate": today,
             "bed": "A",

@@ -133,6 +133,16 @@ The migration command applies all database migrations. The seed command creates 
 
 Use the configured seed demo password for each account.
 
+The seed builds a clean demo set: three courses, a realistic student roster, practice and assigned (homework) charts, three case masters, and three live simulation patients. Only simulation patients use the clinic flow. `SIM-1003` waits in the waiting room, `SIM-1001` is checked in for Daniel Reyes, and `SIM-1002` is roomed in Exam 2. Practice and assigned charts are always `In progress` or `Checked out`, never Scheduled, Checked in or Roomed.
+
+To wipe a messy database and rebuild the clean demo, run:
+
+```bash
+python -m app.scripts.seed --reset
+```
+
+It lists how many rows it will delete per table and asks you to type `RESET`. It deletes every account, course, chart, note, sign-in token and audit row, and keeps permissions, roles, disciplines and the sim lab rooms. This cannot be undone. `SEED_DEMO_PASSWORD` must be set. Add `--yes` to skip the prompt.
+
 Backend:
 
 ```text

@@ -1,0 +1,60 @@
+"""The seeded demo keeps the clinic flow for simulation patients only."""
+import pytest
+from sqlalchemy import func, select
+
+from app.models.clinical import Patient, SimLabRoom, SimulationAssignment
+from app.models.user import Permission, User
+
+PRE_VISIT = {"Scheduled", "Checked in", "Roomed", "Waiting"}
+
+
+@pytest.mark.asyncio
+async def test_homework_charts_never_sit_in_the_clinic_flow(db_session):
+    rows = (await db_session.execute(
+        select(Patient.mrn, Patient.encounter_status).where(Patient.mode.in_(["assessment", "practice"]))
+    )).all()
+    assert rows
+    assert [mrn for mrn, status in rows if status in PRE_VISIT] == []
+
+
+@pytest.mark.asyncio
+async def test_seed_has_simulation_patients_in_each_clinic_stage(db_session):
+    sims = (await db_session.scalars(
+        select(Patient).where(Patient.mode == "simulation", Patient.mrn.like("SIM-%"))
+    )).all()
+    by_mrn = {row.mrn: row for row in sims}
+    assert by_mrn["SIM-1001"].encounter_status == "Checked in"
+    assert by_mrn["SIM-1002"].encounter_status == "Roomed"
+    assert by_mrn["SIM-1003"].encounter_status == "Scheduled"
+    for row in by_mrn.values():
+        assert row.simulation_phase == "waiting_vitals"
+        station = await db_session.scalar(
+            select(SimulationAssignment.station).where(SimulationAssignment.patient_id == row.id)
+        )
+        assert station == "nurse"
+
+
+@pytest.mark.asyncio
+async def test_seed_uses_realistic_names(db_session):
+    names = (await db_session.execute(select(Patient.first_name, Patient.last_name, Patient.practice_label))).all()
+    text = " ".join(f"{first} {last} {label or ''}" for first, last, label in names).lower()
+    for junk in ("einstein", "stark", "maximoff", "test patient", "kamar-taj"):
+        assert junk not in text
+    emails = (await db_session.scalars(select(User.email))).all()
+    assert not any("parker" in email or "murdock" in email for email in emails)
+
+
+@pytest.mark.asyncio
+async def test_reset_clears_people_and_charts_but_keeps_reference_data(db_session):
+    from app.scripts.seed import reset_counts, reset_demo_data
+
+    counts = await reset_counts(db_session)
+    assert counts["patients"] > 0 and counts["users"] > 0
+    assert "sim_lab_rooms" not in counts and "permissions" not in counts
+
+    await reset_demo_data(db_session)
+
+    assert await db_session.scalar(select(func.count()).select_from(Patient)) == 0
+    assert await db_session.scalar(select(func.count()).select_from(User)) == 0
+    assert await db_session.scalar(select(func.count()).select_from(SimLabRoom)) > 0
+    assert await db_session.scalar(select(func.count()).select_from(Permission)) > 0

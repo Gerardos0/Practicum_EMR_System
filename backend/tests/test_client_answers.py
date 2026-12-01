@@ -282,7 +282,7 @@ async def test_admin_chart_activity_stays_on_that_chart(client):
     admin, _ = await login(client, "clarissa.dominguez@utep.edu")
     course = await course_id(client, admin, "PHAR 5320")
     patient = await patient_by_mrn(client, admin, course, "admin", "TR-X-CRUZ")
-    other = await patient_by_mrn(client, admin, course, "admin", "TR-M-STARK")
+    other = await patient_by_mrn(client, admin, course, "admin", "TR-X-PADILLA")
     opened = await client.get(f"/api/v1/patients/{patient['id']}", headers=admin, params={"role": "admin"})
     assert opened.status_code == 200, opened.text
 
