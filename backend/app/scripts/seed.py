@@ -207,6 +207,7 @@ async def _seed_courses_and_people(db, roles, disciplines, password: str | None)
     await _mixed_names(db, phar, pt, daniel, luis, gerardo, joe, pharmacy, therapy, hashed)
     await _simulations(db, gerardo)
     await _clarissa_pt_charts(db)
+    await _clarissa_open_case(db)
     await _clarissa_work(db, gerardo)
     await _ensure_fresh_pharmacy_visit(db, phar, gerardo)
     await _retire_clutter(db)
@@ -1829,6 +1830,8 @@ SIM_DEMO = (
     ("SIM-1001", "CASE-10003", "daniel.reyes@miners.utep.edu", "Checked in", None),
     ("SIM-1002", "CASE-10001", "sam.torres@miners.utep.edu", "Roomed", "Exam 2"),
     ("SIM-1003", "CASE-10002", "luis.ortega@miners.utep.edu", "Scheduled", None),
+    # Clarissa's brand-new simulation (nurse station): scheduled, nothing started yet.
+    ("SIM-1004", "CASE-10001", "clarissa.dominguez@miners.utep.edu", "Scheduled", None),
 )
 PRE_VISIT = {"Scheduled", "Checked in", "Roomed", "Waiting"}
 
@@ -2163,6 +2166,40 @@ async def _clarissa_pt_charts(db) -> None:
             _maybe_allergy(row, *item["allergy"])
         _maybe_vital(row, "BP", item["vitals"][0])
         _maybe_vital(row, "Pulse", item["vitals"][1])
+    await db.flush()
+
+
+# One more open (not started) pharmacy assignment for Clarissa, next to the Gloria Ramos case.
+CLARISSA_OPEN = {
+    "mrn": "TR-10071-CD", "first": "Jorge", "last": "Medina", "dob": "1967-02-19", "sex": "Male",
+    "cc": "Blood pressure still in the 150s at home on lisinopril. Here for a medication review.",
+    "med": ("Lisinopril", "20 mg", "PO", "Once daily", "Hypertension"),
+    "problem": ("Essential hypertension", "I10"),
+    "vitals": ("152/94 mmHg", "78 bpm"),
+}
+
+
+async def _clarissa_open_case(db) -> None:
+    clarissa = await _user_by_email(db, CLARISSA)
+    phar = await db.scalar(select(Course).where(Course.code == "PHAR 5320").order_by(Course.term.desc()))
+    item = CLARISSA_OPEN
+    if clarissa is None or phar is None:
+        return
+    if await db.scalar(select(Patient.id).where(Patient.mrn == item["mrn"])) is not None:
+        return
+    row = await _ensure_chart(db, item["mrn"], lambda: _patient(
+        mrn=item["mrn"], first=item["first"], last=item["last"], dob=item["dob"], sex=item["sex"],
+        pronouns="he/him", course=phar, mode="assessment", case_key=item["mrn"].lower(), owner=clarissa,
+        cc=item["cc"], hpi=item["cc"], lifecycle="Active", encounter_status="In progress",
+        care="Outpatient", family="Father had a stroke at 70.", surgical="None.",
+        social="Lives in El Paso with his wife. No tobacco.", encounter_type="Office visit",
+    ))
+    await db.refresh(row, attribute_names=list(_CHART_TREE))
+    name, dose, route, frequency, indication = item["med"]
+    _maybe_med(row, name, dose=dose, route=route, frequency=frequency, indication=indication)
+    _maybe_problem(row, item["problem"][0], code=item["problem"][1], since="2019")
+    _maybe_vital(row, "BP", item["vitals"][0])
+    _maybe_vital(row, "Pulse", item["vitals"][1])
     await db.flush()
 
 
@@ -2517,6 +2554,7 @@ async def ensure_live_demo() -> None:
         await _ensure_fresh_pharmacy_visit(db, phar, gerardo)
         await _simulations(db, gerardo)
         await _clarissa_pt_charts(db)
+        await _clarissa_open_case(db)
         await _clarissa_work(db, gerardo)
         await _retire_clutter(db)
         await _demo_practice(db)
