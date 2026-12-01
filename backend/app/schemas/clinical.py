@@ -374,6 +374,27 @@ class QueueItemOut(APIModel):
     patient: PatientOut
 
 
+class GradeCriterionOut(APIModel):
+    id: str
+    label: str
+    score: float | None = None
+    max_points: float | None = None
+    feedback: str = ""
+
+
+class MyGradeOut(APIModel):
+    """A student's own graded work. Scores appear only once the note is co-signed."""
+
+    note: NoteOut
+    patient_name: str
+    patient_mrn: str
+    released: bool
+    total: float | None = None
+    max_total: float | None = None
+    overall_feedback: str | None = None
+    criteria: list[GradeCriterionOut] = []
+
+
 class AppointmentOut(APIModel):
     id: str
     patient_id: str

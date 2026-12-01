@@ -107,3 +107,27 @@ export interface QueueItem {
 export async function listReviewQueue(courseId: string, role: Role): Promise<QueueItem[]> {
   return request<QueueItem[]>("/review-queue", { query: { course_id: courseId, role } });
 }
+
+export interface GradeCriterion {
+  id: string;
+  label: string;
+  score?: number | null;
+  maxPoints?: number | null;
+  feedback?: string;
+}
+
+export interface MyGrade {
+  note: ClinicalNote;
+  patientName: string;
+  patientMrn: string;
+  /** True once the instructor co-signs. Scores are only sent after release. */
+  released: boolean;
+  total?: number | null;
+  maxTotal?: number | null;
+  overallFeedback?: string | null;
+  criteria: GradeCriterion[];
+}
+
+export function listMyGrades(role: Role, courseId: string): Promise<MyGrade[]> {
+  return request<MyGrade[]>("/my-grades", { query: { role, course_id: courseId } });
+}

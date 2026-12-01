@@ -54,6 +54,7 @@ function useNav(): NavItem[] {
     student: [
       { to: "/dashboard", label: "Dashboard", icon: ICON.dashboard },
       { to: "/patients", label: pharmacy ? "EMR" : "My Patients", icon: ICON.patients },
+      { to: "/grades", label: "My grades", icon: ICON.teaching },
       { to: "/my-activity", label: "My activity", icon: ICON.audit },
     ],
     instructor: [
