@@ -209,3 +209,18 @@ Use this as the working queue. Status: `Todo` | `Doing` | `Done` | `Blocked` | `
 ## Next action
 
 **Phases 1–2 committed work is done** (P1-1–P1-5, P2-1–P2-5). Remaining optional: **P1-6** appointments write API; Phase 3 stretch (labels/claims/barcode) stays Deferred.
+
+---
+
+## Simulation Visit Mode (student immersive UX)
+
+**Status: Implemented.** Students assigned to a live simulation enter a focused Visit Mode at `/simulations/:patientId` instead of the classroom chart shell.
+
+| Piece | Behavior |
+|---|---|
+| Discovery | Student dashboard **Live simulations** panel + caseload `simulations` / `in-clinic` views |
+| Shell | Compact visit header; SideNav / classroom chrome hidden |
+| Guided path | Review → vitals/lung sounds → chart review → document → submit |
+| Notes | Nested under `/simulations/:patientId/notes/:noteId` |
+| Encounter status | Vitals unlock → `In progress`; instructor cosign → `Checked out` |
+| Out of scope still | Lab check-in linking, OSCE timers, multi-station UI, Phase 3 retail |

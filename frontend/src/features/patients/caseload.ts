@@ -12,6 +12,13 @@ export const CASELOAD_VIEWS = [
     emptyBody: "Your instructor will assign cases here.",
   },
   {
+    id: "simulations",
+    label: "Live simulations",
+    short: "Simulations",
+    emptyTitle: "No live simulations",
+    emptyBody: "When your instructor starts a simulation and assigns you, it shows up here.",
+  },
+  {
     id: "in-clinic",
     label: "In clinic now",
     short: "In clinic",
@@ -69,11 +76,15 @@ export function matchesCaseload(row: PatientRow, view: CaseloadView, userId?: st
   switch (view) {
     case "assigned":
       return row.patient.mode === "assessment" && (!userId || row.patient.ownerId === userId);
+    case "simulations":
+      return row.patient.mode === "simulation" && Boolean(row.patient.viewerStation);
     case "practice":
       return row.patient.mode === "practice";
     case "in-clinic":
-      return IN_CLINIC.has(row.patient.status.encounter)
-        && (!userId || row.patient.mode === "practice" || row.patient.ownerId === userId);
+      if (!IN_CLINIC.has(row.patient.status.encounter)) return false;
+      if (!userId) return true;
+      if (row.patient.mode === "simulation") return Boolean(row.patient.viewerStation);
+      return row.patient.mode === "practice" || row.patient.ownerId === userId;
     case "returned":
       return row.latestNote?.status === "returned";
     case "awaiting":

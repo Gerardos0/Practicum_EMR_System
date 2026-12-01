@@ -244,6 +244,8 @@ async def add_vital(db, patient: Patient, actor: User, role: str, body: dict, ip
     )
     if patient.mode == "simulation" and patient.simulation_phase == "waiting_vitals":
         patient.simulation_phase = "ready"
+        from app.services.simulation import advance_simulation_encounter
+        advance_simulation_encounter(patient, "In progress")
     await _touch(db, patient, actor, ip, "vital.add", f"{label} {value}")
 
 
@@ -284,6 +286,8 @@ async def add_lung_sound(db, patient: Patient, actor: User, role: str, body: dic
     )
     if patient.mode == "simulation" and patient.simulation_phase == "waiting_vitals":
         patient.simulation_phase = "ready"
+        from app.services.simulation import advance_simulation_encounter
+        advance_simulation_encounter(patient, "In progress")
     await _touch(db, patient, actor, ip, "lung_sound.add", f"{location} {finding}")
 
 

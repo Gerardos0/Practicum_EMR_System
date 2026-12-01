@@ -214,6 +214,8 @@ async def cosign_note(db, note: ClinicalNote, reviewer: User, role: str, comment
         patient = await db.get(Patient, note.patient_id)
         if patient is not None:
             patient.simulation_phase = "closed"
+            from app.services.simulation import advance_simulation_encounter
+            advance_simulation_encounter(patient, "Checked out")
     note.version += 1
     if comment and comment.strip():
         body, cipher = seal_text(note, comment.strip())

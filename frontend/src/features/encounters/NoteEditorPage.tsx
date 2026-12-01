@@ -4,7 +4,7 @@ import {
   FormControlLabel,
   Divider, LinearProgress, MenuItem, Paper, Stack, TextField, Typography,
 } from "@mui/material";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import type { ClinicalNote, CptSelection, IcdCode, Patient, User } from "../../types";
 import { getPatient } from "../../api/patients";
 import { addAddendum, checkInsertedDose, createDraft, getNote, listNotesForPatient, saveDraft, signNote, suggestSection } from "../../api/notes";
@@ -38,6 +38,9 @@ const creatingDraftKeys = new Set<string>();
 export default function NoteEditorPage() {
   const { patientId = "", noteId = "new" } = useParams();
   const [search] = useSearchParams();
+  const location = useLocation();
+  const visitMode = location.pathname.startsWith("/simulations/");
+  const chartPath = visitMode ? `/simulations/${patientId}` : `/patients/${patientId}`;
   const draftKind = search.get("kind") === "clarification" ? "clarification" : "visit";
   const navigate = useNavigate();
   const { user, activeRole, discipline, courseId } = useSession();
@@ -108,7 +111,7 @@ export default function NoteEditorPage() {
             );
             const n = existing ?? (await createDraft(discipline ?? "pharmacy", p, defaultTemplateFor(discipline), activeRole, draftKind));
             if (!alive) return;
-            navigate(`/patients/${patientId}/notes/${n.id}`, { replace: true });
+            navigate(`${visitMode ? `/simulations/${patientId}` : `/patients/${patientId}`}/notes/${n.id}`, { replace: true });
           } finally {
             creatingDraftKeys.delete(key);
           }
@@ -246,7 +249,7 @@ export default function NoteEditorPage() {
 
   return (
     <Stack spacing={2}>
-      <BackLink to={`/patients/${patient.id}`} label="Return to chart" />
+      <BackLink to={chartPath} label={visitMode ? "Return to visit" : "Return to chart"} />
 
       <PatientBanner patient={patient} compact />
 

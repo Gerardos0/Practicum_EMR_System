@@ -30,6 +30,25 @@ from app.services.charts import utcnow
 CLINICIAN_STATIONS = ("nurse",)
 
 
+def advance_simulation_encounter(patient: Patient, status: str) -> None:
+    """Move the open simulation visit forward along the clinic path (never backwards)."""
+    from app.models.clinical import FINISHED_VISITS, VISIT_FLOW
+    from app.services.charts import mirror_visit, utcnow
+
+    if patient.mode != "simulation":
+        return
+    visit = current_encounter(patient)
+    if visit is None or visit.status in FINISHED_VISITS:
+        return
+    if status not in VISIT_FLOW or visit.status not in VISIT_FLOW:
+        return
+    if VISIT_FLOW.index(status) <= VISIT_FLOW.index(visit.status):
+        return
+    visit.status = status
+    visit.closed_at = utcnow() if status in FINISHED_VISITS else None
+    mirror_visit(patient, visit)
+
+
 async def station_for(db: AsyncSession, patient_id: uuid.UUID, user_id: uuid.UUID) -> str | None:
     return await db.scalar(
         select(SimulationAssignment.station).where(
@@ -263,6 +282,7 @@ async def sign_simulation(db: AsyncSession, note: ClinicalNote, author: User, pa
         raise HTTPException(status.HTTP_409_CONFLICT, "Submit the visit note after vitals are recorded.")
     note.status = "pending_review"
     note.body_locked = True
+    advance_simulation_encounter(patient, "In progress")
 
 
 async def presence_rows(db: AsyncSession, patient: Patient) -> list[dict]:

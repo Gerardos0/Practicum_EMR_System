@@ -117,9 +117,10 @@ export default function CaseListPage() {
         <StartSimulationDialog
           item={simCase}
           onClose={() => setSimCase(undefined)}
-          onStarted={() => {
-            setNotice(`${simCase.lastName}, ${simCase.firstName} is live for the assigned team. Open it from the Simulation tab.`);
+          onStarted={(chart) => {
+            setNotice(`${simCase.lastName}, ${simCase.firstName} is live. Opening Visit Mode.`);
             setSimCase(undefined);
+            navigate(`/simulations/${chart.id}`);
           }}
         />
       )}
