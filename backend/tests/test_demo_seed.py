@@ -173,7 +173,9 @@ async def test_clarissa_has_a_fresh_gloria_ramos_case_for_the_pharmacy_demo(db_s
     notes = await db_session.scalar(select(func.count()).select_from(ClinicalNote).where(ClinicalNote.patient_id == gloria[0].id))
     assert notes == 0
     pharmacy = [row for row in charts if row.course_id == gloria[0].course_id]
-    assert len(pharmacy) == 3  # the two graded assignments plus this one
+    assert len(pharmacy) == 4  # two graded assignments, this one, and Jorge Medina
+    medina = [row for row in pharmacy if row.mrn == "TR-10071-CD"]
+    assert len(medina) == 1 and medina[0].encounter_status == "In progress"
 
 
 @pytest.mark.asyncio
@@ -214,3 +216,14 @@ async def test_clarissa_has_two_graded_pt_assignments(db_session):
         totals.append(sum(item["score"] for item in notes[0].rubric_scores["criteria"]))
         assert chart.encounter_status == "Checked out"
     assert sorted(totals) == [86, 93]
+
+
+@pytest.mark.asyncio
+async def test_clarissa_has_an_open_simulation_as_the_nurse(db_session):
+    clarissa = await db_session.scalar(select(User).where(User.email == "clarissa.dominguez@miners.utep.edu"))
+    sim = await db_session.scalar(select(Patient).where(Patient.mrn == "SIM-1004"))
+    assert sim is not None and sim.mode == "simulation" and sim.encounter_status == "Scheduled"
+    seat = await db_session.scalar(select(SimulationAssignment).where(
+        SimulationAssignment.patient_id == sim.id, SimulationAssignment.user_id == clarissa.id,
+    ))
+    assert seat is not None
