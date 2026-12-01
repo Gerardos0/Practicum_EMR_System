@@ -31,6 +31,7 @@ import AnswerKeyPanel from "./components/AnswerKeyPanel";
 import { defaultTemplateFor, diagnosesFromPatient, prefillFromPatient, templateName, templatesFor, TEMPLATES, type NoteTemplate } from "./noteTemplates";
 import { suggestionsFor } from "./suggestionPacks";
 import VisitHeader from "../simulationVisit/VisitHeader";
+import { usePageHeading } from "../../components/usePageHeading";
 
 type SaveState = "idle" | "saving" | "saved" | "error";
 
@@ -48,6 +49,8 @@ export default function NoteEditorPage() {
   const { user, activeRole, discipline, courseId } = useSession();
 
   const [patient, setPatient] = useState<Patient>();
+  // Name the page after the patient, so the header says which chart this note is on.
+  usePageHeading(patient ? `Note · ${patient.lastName}, ${patient.firstName}` : "Note");
   const [note, setNote] = useState<ClinicalNote>();
   const [instructors, setInstructors] = useState<User[]>([]);
   const [loadError, setLoadError] = useState<Error>();
