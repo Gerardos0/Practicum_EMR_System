@@ -5,7 +5,7 @@ import { getPatient } from "../../api/patients";
 import { recordPresence } from "../../api/chart";
 import { listNotesForPatient } from "../../api/notes";
 import { useSession } from "../auth/useSession";
-import { canChartPatient } from "../chart/access";
+import { canChartPatient, canEditSection } from "../chart/access";
 import { useAsync } from "../../utils/useAsync";
 import PageError from "../../components/PageError";
 import { usePageHeading } from "../../components/usePageHeading";
@@ -20,7 +20,6 @@ export default function SimulationVisitPage() {
   const { patientId = "" } = useParams();
   const navigate = useNavigate();
   const { user, activeRole } = useSession();
-  const [reviewed, setReviewed] = useState(false);
   const [chartChecked, setChartChecked] = useState(false);
 
   const patient = useAsync(() => getPatient(activeRole, patientId), [patientId, activeRole]);
@@ -50,10 +49,17 @@ export default function SimulationVisitPage() {
     };
   }, [p?.id, p?.mode, patientId, activeRole]);
 
+  // Keep notes in sync after vitals unlock the visit note step.
+  useEffect(() => {
+    if (!p?.simulationPhase) return;
+    notes.reload();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p?.simulationPhase]);
+
   const progress = useMemo(() => {
     if (!p) return null;
-    return resolveVisitProgress(p, notes.data ?? [], user.id, { reviewed, chartChecked });
-  }, [p, notes.data, user.id, reviewed, chartChecked]);
+    return resolveVisitProgress(p, notes.data ?? [], user.id, { chartChecked });
+  }, [p, notes.data, user.id, chartChecked]);
 
   useEffect(() => {
     if (p && p.mode !== "simulation") {
@@ -77,19 +83,22 @@ export default function SimulationVisitPage() {
   }
 
   const chartable = canChartPatient(activeRole, p, user.id);
+  const canVitals = canEditSection(activeRole, p, "vitals", user.id);
   const cta = progress.cta;
+  const ctaEnabled = Boolean(cta && (cta.href || cta.action));
 
   const runCta = () => {
     if (!cta) return;
-    if (cta.action === "mark-reviewed") {
-      setReviewed(true);
-      return;
-    }
     if (cta.action === "mark-chart") {
       setChartChecked(true);
       return;
     }
     if (cta.href) navigate(cta.href);
+  };
+
+  const onPatientChange = (next: typeof p) => {
+    patient.setData(next);
+    notes.reload();
   };
 
   return (
@@ -107,6 +116,11 @@ export default function SimulationVisitPage() {
           }}
         >
           <VisitStepper steps={progress.steps} />
+          {progress.current === "vitals" && canVitals && (
+            <Alert severity="info">
+              Review the patient below, then add at least one vital (BP is typical). That unlocks the visit note.
+            </Alert>
+          )}
           {progress.waitingOnInstructor && (
             <Alert severity="success">
               Visit note submitted. Waiting for your instructor to sign it off.
@@ -125,7 +139,7 @@ export default function SimulationVisitPage() {
         <VisitPanels
           step={progress.current}
           patient={p}
-          onChange={patient.setData}
+          onChange={onPatientChange}
         />
       </Box>
 
@@ -145,7 +159,7 @@ export default function SimulationVisitPage() {
           <Button
             variant="contained"
             color="secondary"
-            disabled={!cta.href && !cta.action}
+            disabled={!ctaEnabled}
             onClick={runCta}
           >
             {cta.label}

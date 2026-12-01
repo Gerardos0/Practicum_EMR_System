@@ -210,18 +210,20 @@ async def delete_medication(db, patient: Patient, actor: User, role: str, medica
     await _touch(db, patient, actor, ip, "medication.delete", row.name)
 
 
-async def _simulation_nurse(db, patient: Patient, actor: User) -> None:
+async def _simulation_nurse(db, patient: Patient, actor: User, role: str) -> None:
     from app.services.simulation import station_for
 
     if patient.simulation_phase == "closed":
         raise HTTPException(status.HTTP_409_CONFLICT, "This simulation note is closed.")
+    if can(role, "case:author") or can(role, "patient:update_status"):
+        return
     if await station_for(db, patient.id, actor.id) != "nurse":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the assigned nurse records vitals in a simulation.")
 
 
 async def add_vital(db, patient: Patient, actor: User, role: str, body: dict, ip: str | None) -> None:
     if patient.mode == "simulation":
-        await _simulation_nurse(db, patient, actor)
+        await _simulation_nurse(db, patient, actor, role)
     elif not _can_edit_section(role, patient, "vitals"):
         _deny("vitals")
     label = (body.get("label") or "").strip()
@@ -248,7 +250,7 @@ async def add_vital(db, patient: Patient, actor: User, role: str, body: dict, ip
 
 async def mark_vital_entered_in_error(db, patient: Patient, actor: User, role: str, vital_id: uuid.UUID, ip: str | None) -> None:
     if patient.mode == "simulation":
-        await _simulation_nurse(db, patient, actor)
+        await _simulation_nurse(db, patient, actor, role)
     elif not _can_edit_section(role, patient, "vitals"):
         _deny("vitals")
     row = _find(patient.vitals, vital_id, "Vital")
@@ -260,7 +262,7 @@ async def mark_vital_entered_in_error(db, patient: Patient, actor: User, role: s
 
 async def add_lung_sound(db, patient: Patient, actor: User, role: str, body: dict, ip: str | None) -> None:
     if patient.mode == "simulation":
-        await _simulation_nurse(db, patient, actor)
+        await _simulation_nurse(db, patient, actor, role)
     elif not _can_edit_section(role, patient, "lung_sounds"):
         _deny("lung_sounds")
     location = (body.get("location") or "").strip().upper()
@@ -292,7 +294,7 @@ async def mark_lung_sound_entered_in_error(
     db, patient: Patient, actor: User, role: str, lung_sound_id: uuid.UUID, ip: str | None
 ) -> None:
     if patient.mode == "simulation":
-        await _simulation_nurse(db, patient, actor)
+        await _simulation_nurse(db, patient, actor, role)
     elif not _can_edit_section(role, patient, "lung_sounds"):
         _deny("lung_sounds")
     row = _find(patient.lung_sounds, lung_sound_id, "Lung sound")

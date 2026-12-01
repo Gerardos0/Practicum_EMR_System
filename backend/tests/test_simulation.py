@@ -91,6 +91,17 @@ async def test_simulation_handoff_closes_note_and_keeps_assessment_private(clien
     )
     assert early.status_code == 409
 
+    # Instructor may record vitals when coaching the sim (not only the nurse).
+    instructor_vital = await client.post(
+        f"/api/v1/patients/{chart_id}/vitals",
+        headers=sim["instructor"],
+        params={"role": "instructor"},
+        json={"label": "Pulse", "value": "72"},
+    )
+    assert instructor_vital.status_code == 200, instructor_vital.text
+    assert instructor_vital.json()["simulationPhase"] == "ready"
+    assert instructor_vital.json()["status"]["encounter"] == "In progress"
+
     recorded = await client.post(
         f"/api/v1/patients/{chart_id}/vitals",
         headers=sim["nurse"],
@@ -99,7 +110,6 @@ async def test_simulation_handoff_closes_note_and_keeps_assessment_private(clien
     )
     assert recorded.status_code == 200, recorded.text
     assert recorded.json()["simulationPhase"] == "ready"
-    assert recorded.json()["status"]["encounter"] == "In progress"
 
     created = await client.post(
         f"/api/v1/patients/{chart_id}/notes",
@@ -179,4 +189,6 @@ async def test_simulation_handoff_closes_note_and_keeps_assessment_private(clien
     assert audit.status_code == 200
     vital_rows = [row for row in audit.json() if row["action"] == "vital.add" and chart_id in row["entity"]]
     assert vital_rows
-    assert vital_rows[0]["actorId"] == sim["people"][NURSE]
+    actors = {row["actorId"] for row in vital_rows}
+    assert sim["people"][NURSE] in actors
+    assert len(actors) >= 2  # nurse + instructor coaching vital

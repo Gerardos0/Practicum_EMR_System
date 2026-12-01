@@ -28,7 +28,9 @@ export function canChartPatient(role: Role, patient: Patient, userId: string): b
 
 export function canEditSection(role: Role, patient: Patient, section: string, userId?: string): boolean {
   if (patient.mode === "simulation" && (section === "vitals" || section === "lung_sounds")) {
-    return patient.viewerStation === "nurse" && patient.simulationPhase !== "closed";
+    if (patient.simulationPhase === "closed") return false;
+    if (can(role, "case:author") || can(role, "patient:update_status")) return true;
+    return patient.viewerStation === "nurse";
   }
   if (role === "student" && (!userId || !canChartPatient(role, patient, userId))) return false;
   if (can(role, "case:author") || can(role, "patient:update_status")) return true;
