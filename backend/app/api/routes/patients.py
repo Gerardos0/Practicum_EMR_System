@@ -84,7 +84,7 @@ from app.services.access import can, ensure_course_open, ensure_student_may_ente
 from app.services.answer_keys import deny_answer_key, read_answer_key
 from app.services.cases import deny_triggers, grading_guide_for, triggers_for
 from app.services.audit import log_event
-from app.services.charts import apply_status, assign_case, ensure_student_may_chart, ensure_visible, load_patient, mark_visit_review, owner_name_for, reset_practice, start_visit, unassign_case
+from app.services.charts import GRADED_LOCK, graded_case, apply_status, assign_case, ensure_student_may_chart, ensure_visible, load_patient, mark_visit_review, owner_name_for, reset_practice, start_visit, student_may_chart, student_may_view, unassign_case
 from app.services.intake import get_intake
 from app.services.simulation import assigned_patient_ids, end_simulation, presence_rows, station_for
 from app.services.portal_accounts import chart_is_claimed, create_invite, ensure_chart_eligible
@@ -172,12 +172,27 @@ async def list_patients(
         if role == "student" and patient.mode == "simulation":
             if patient.id not in sim_ids:
                 continue
-        if role == "student" and patient.mode == "assessment" and patient.owner_id != user.id:
+        if role == "student" and not student_may_view(patient, user):
             continue
         if role not in {"student", "instructor", "admin"}:
             continue
         shown.append(patient)
     latest_by_patient = await _latest_notes(db, shown, user, role, rows, course_id)
+    if role == "student":
+        graded_ids = set(
+            (
+                await db.scalars(
+                    select(ClinicalNote.patient_id).where(
+                        ClinicalNote.patient_id.in_([p.id for p in shown if graded_case(p, user.id)]),
+                        ClinicalNote.author_id == user.id,
+                        ClinicalNote.status == "cosigned",
+                        ClinicalNote.archived.is_(False),
+                    )
+                )
+            ).all()
+        )
+        for patient in shown:
+            patient.__dict__[GRADED_LOCK] = patient.id in graded_ids
     stations = await _stations(db, [p.id for p in shown if p.mode == "simulation"], user.id)
     visible = []
     for patient in shown:
@@ -319,7 +334,9 @@ async def get_patient_intake(
     patient = await load_patient(db, patient_id)
     rows = await memberships_for(db, user.id)
     await ensure_visible(db, patient, user, role, rows, request_ip=_ip(request))
-    ensure_student_may_chart(patient, user, role)
+    # Reading the intake stays open on a graded case. Only the assigned student may read it.
+    if role == "student" and not student_may_chart(patient, user):
+        ensure_student_may_chart(patient, user, role)
     intake = await get_intake(db, patient.id)
     return StaffIntakeOut(
         submitted=intake is not None,

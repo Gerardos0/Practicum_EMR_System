@@ -31,6 +31,7 @@ import AnswerKeyPanel from "./components/AnswerKeyPanel";
 import { defaultTemplateFor, diagnosesFromPatient, prefillFromPatient, templateName, templatesFor, TEMPLATES, type NoteTemplate } from "./noteTemplates";
 import { suggestionsFor } from "./suggestionPacks";
 import VisitHeader from "../simulationVisit/VisitHeader";
+import { usePageHeading } from "../../components/usePageHeading";
 
 type SaveState = "idle" | "saving" | "saved" | "error";
 
@@ -50,6 +51,8 @@ export default function NoteEditorPage() {
   const { user, activeRole, discipline, courseId } = useSession();
 
   const [patient, setPatient] = useState<Patient>();
+  // Name the page after the patient, so the header says which chart this note is on.
+  usePageHeading(patient ? `Note · ${patient.lastName}, ${patient.firstName}` : "Note");
   const [note, setNote] = useState<ClinicalNote>();
   const [instructors, setInstructors] = useState<User[]>([]);
   const [loadError, setLoadError] = useState<Error>();
@@ -496,7 +499,7 @@ export default function NoteEditorPage() {
               <Divider sx={{ my: 3 }} />
               <Addenda
                 items={note.addenda}
-                onAdd={note.authorId === user.id && (note.status === "signed" || note.status === "cosigned")
+                onAdd={note.authorId === user.id && !patient?.graded && (note.status === "signed" || note.status === "cosigned")
                   ? async (body) => hydrate(await addAddendum(note.id, body, activeRole))
                   : undefined}
               />
@@ -548,7 +551,9 @@ export default function NoteEditorPage() {
             )}
             {!isSimulation && !editable && (
               <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1.5 }}>
-                This note is signed. The original stays as written. Add an addendum to correct it.
+                {patient?.graded
+                  ? "This case is graded, so it's read-only. Your note and your instructor's feedback stay here to read."
+                  : "This note is signed. The original stays as written. Add an addendum to correct it."}
               </Typography>
             )}
             {isAssessment && editable && (

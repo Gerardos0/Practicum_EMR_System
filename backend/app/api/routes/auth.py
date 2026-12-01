@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
+from starlette.concurrency import run_in_threadpool
 
 from app.core.password_policy import password_problem
 from app.api.deps import CurrentUser, DbSession, get_current_user_allow_password_change
@@ -409,7 +410,7 @@ async def me(user: UserAllowPwChange, db: DbSession):
 async def change_password(
     body: ChangePasswordRequest, request: Request, user: UserAllowPwChange, db: DbSession
 ):
-    if not verify_password(body.current_password, user.hashed_password):
+    if not await run_in_threadpool(verify_password, body.current_password, user.hashed_password):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Current password is incorrect")
     if body.current_password == body.new_password:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="New password must be different")
@@ -417,7 +418,7 @@ async def change_password(
     if problem:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=problem)
 
-    user.hashed_password = hash_password(body.new_password)
+    user.hashed_password = await run_in_threadpool(hash_password, body.new_password)
     user.must_change_password = False
     await log_event(
         db,

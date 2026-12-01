@@ -107,14 +107,76 @@ async def ensure_visible(db: AsyncSession, patient: Patient, user: User, role: s
                 status.HTTP_403_FORBIDDEN,
                 "You are not assigned to this simulation. Graded charts stay private, and this live chart is only for its team.",
             )
+    if role == "student" and not student_may_view(patient, user):
+        await log_event(
+            db,
+            action="chart.view",
+            entity_type="patient",
+            entity_id=str(patient.id),
+            actor_user_id=user.id,
+            result="denied",
+            course_id=patient.course_id,
+            ip_address=request_ip,
+            detail="Assigned chart belongs to another student.",
+        )
+        await db.commit()
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "This case is assigned to another student.")
     if role not in {"student", "instructor", "admin"}:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Your role can't open charts.")
+    if role == "student":
+        await mark_graded_lock(db, patient, user)
 
 
 def owner_name_for(patient: Patient, role: str) -> str | None:
     if role == "student" or patient.owner is None:
         return None
     return full_name(patient.owner)
+
+
+GRADED_LOCK = "_graded_lock"
+GRADED_MESSAGE = "This case is graded, so it's read-only. You can still open your note, score and feedback."
+
+
+def graded_case(patient: Patient, user_id) -> bool:
+    """An assessment case is done once the student's own note on it is co-signed."""
+    return patient.mode == "assessment" and patient.owner_id == user_id
+
+
+async def mark_graded_lock(db: AsyncSession, patient: Patient, user: User) -> None:
+    """Remember, for this request, whether the student's graded case is locked.
+
+    Every chart route opens the chart through ensure_visible first, so the write checks
+    below can stay synchronous.
+    """
+    locked = False
+    if graded_case(patient, user.id):
+        locked = bool(
+            await db.scalar(
+                select(func.count())
+                .select_from(ClinicalNote)
+                .where(
+                    ClinicalNote.patient_id == patient.id,
+                    ClinicalNote.author_id == user.id,
+                    ClinicalNote.status == "cosigned",
+                    ClinicalNote.archived.is_(False),
+                )
+            )
+        )
+    patient.__dict__[GRADED_LOCK] = locked
+
+
+def is_graded_lock(patient: Patient) -> bool:
+    return bool(patient.__dict__.get(GRADED_LOCK))
+
+
+def student_may_view(patient: Patient, user: User) -> bool:
+    """A student sees shared charts and their own. Another student's assigned chart stays private.
+
+    Simulation charts are checked separately, by team.
+    """
+    if patient.mode == "simulation":
+        return True
+    return patient.owner_id is None or patient.owner_id == user.id
 
 
 def student_may_chart(patient: Patient, user: User) -> bool:
@@ -125,12 +187,15 @@ def student_may_chart(patient: Patient, user: User) -> bool:
 
 
 def ensure_student_may_chart(patient: Patient, user: User, role: str) -> None:
-    if role != "student" or student_may_chart(patient, user):
+    if role != "student":
         return
-    raise HTTPException(
-        status.HTTP_403_FORBIDDEN,
-        "You can review this chart, but only the assigned student can change it.",
-    )
+    if not student_may_chart(patient, user):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "You can review this chart, but only the assigned student can change it.",
+        )
+    if is_graded_lock(patient):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, GRADED_MESSAGE)
 
 
 def mirror_visit(patient: Patient, visit: Encounter) -> None:
@@ -149,7 +214,8 @@ def _location_text(visit: Encounter) -> str:
 
 
 async def apply_status(db, patient: Patient, user: User, role: str, patch: dict, ip: str | None) -> None:
-    if role == "student" and not student_may_chart(patient, user):
+    if role == "student" and (not student_may_chart(patient, user) or is_graded_lock(patient)):
+        graded = student_may_chart(patient, user)
         await log_event(
             db,
             action="patient.update_status",
@@ -159,12 +225,12 @@ async def apply_status(db, patient: Patient, user: User, role: str, patch: dict,
             result="denied",
             course_id=patient.course_id,
             ip_address=ip,
-            detail="Chart is not assigned to this student.",
+            detail="Case is graded and read-only." if graded else "Chart is not assigned to this student.",
         )
         await db.commit()
         raise HTTPException(
             status.HTTP_403_FORBIDDEN,
-            "You can review this chart, but only the assigned student can change it.",
+            GRADED_MESSAGE if graded else "You can review this chart, but only the assigned student can change it.",
         )
     provided = {key: value for key, value in patch.items() if value is not None}
     only_encounter = set(provided) <= {"encounter"}

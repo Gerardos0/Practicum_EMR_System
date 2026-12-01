@@ -712,6 +712,8 @@ async def review_medication_order(
     patient: Patient,
 ) -> MedicationOrder:
     if decision == "resubmit":
+        if patient.mode != "simulation":
+            ensure_student_may_chart(patient, reviewer, role)
         if order.status != "held":
             raise HTTPException(status.HTTP_409_CONFLICT, "Only a held fill can be resubmitted.")
         if patient.mode != "simulation":

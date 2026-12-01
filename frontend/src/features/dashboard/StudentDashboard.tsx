@@ -43,7 +43,8 @@ export default function StudentDashboard() {
     if (!note || note.status === "cosigned") return false;
     return now - new Date(note.updatedAt).getTime() >= DAY_MS;
   });
-  const continueRows = (stale.length ? stale : assessment).slice(0, 8);
+  // Every assigned case is listed, so the panel matches the count above it. Ones left untouched for a day come first.
+  const continueRows = [...stale, ...assessment.filter((r) => !stale.includes(r))].slice(0, 8);
 
   const open = (row: PatientRow) => navigate(patientChartPath(row.patient));
 
@@ -65,7 +66,7 @@ export default function StudentDashboard() {
           icon={<ReplayOutlined fontSize="small" />}
         />
         <StatCard
-          label="Needs review"
+          label="Waiting on instructor"
           value={pending.length}
           tone="navySoft"
           to={caseloadHref("awaiting")}

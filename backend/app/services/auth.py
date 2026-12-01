@@ -3,8 +3,9 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+from starlette.concurrency import run_in_threadpool
 
-from app.core.security import DUMMY_HASH, verify_password
+from app.core.security import DUMMY_HASH, verify_and_update, verify_password
 from app.models.user import Role, User
 
 
@@ -32,11 +33,15 @@ def is_usable(user: User) -> bool:
 
 async def authenticate_user(db: AsyncSession, email: str, password: str) -> User | None:
     user = await get_user_by_email(db, email)
+    # Hashing is CPU work. Run it off the event loop so other people's requests keep moving.
     if user is None:
-        verify_password(password, DUMMY_HASH)  # equalize timing
+        await run_in_threadpool(verify_password, password, DUMMY_HASH)  # equalize timing
         return None
-    if not verify_password(password, user.hashed_password) or not is_usable(user):
+    ok, updated = await run_in_threadpool(verify_and_update, password, user.hashed_password)
+    if not ok or not is_usable(user):
         return None
+    if updated:
+        user.hashed_password = updated  # saved with the sign-in's commit
     return user
 
 

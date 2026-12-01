@@ -316,6 +316,8 @@ export interface Patient {
   hasPhoto?: boolean;
   simulationPhase?: SimulationPhase | null;
   viewerStation?: "nurse" | "pharmacist" | "provider" | null;
+  /** The student's own note on this case is co-signed: the case is done and read-only for them. */
+  graded?: boolean;
 }
 
 export type NoteStatus = "draft" | "signed" | "pending_review" | "returned" | "cosigned";
@@ -400,6 +402,8 @@ export interface AuditEntry {
   actorName: string;
   action: string;
   entity: string;
+  /** Readable record name, such as the patient's name, when the server can resolve one. */
+  record?: string;
   result: "ok" | "denied";
   detail?: string;
 }

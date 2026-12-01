@@ -107,7 +107,7 @@ async def test_instructor_cannot_enroll_students(client):
 
 
 @pytest.mark.asyncio
-async def test_addendum_reopens_a_signed_note_for_grading(client):
+async def test_graded_note_is_final_for_the_student(client):
     instructor, instructor_session = await login(client, "gerardo.sillas@utep.edu")
     student, me = await login(client, "daniel.reyes@miners.utep.edu")
     course = await course_id(client, instructor, "PHAR 5320")
@@ -161,9 +161,19 @@ async def test_addendum_reopens_a_signed_note_for_grading(client):
         params={"role": "student"},
         json={"body": "Corrected the follow-up interval."},
     )
-    assert addendum.status_code == 200, addendum.text
-    assert addendum.json()["status"] == "pending_review"
-    assert addendum.json()["addenda"][0]["body"] == "Corrected the follow-up interval."
+    # Once graded, the case is done: no addendum from the student either.
+    assert addendum.status_code == 403, addendum.text
+    assert "graded" in addendum.json()["detail"]
+    # The guided-visit actions added in the audit respect the same lock.
+    patient_id = assigned.json()["id"]
+    medication_id = assigned.json()["medications"][0]["id"]
+    for path, body in (
+        ("visit/review", {"section": "medications"}),
+        (f"medications/{medication_id}/reconcile", {"status": "taking_as_prescribed"}),
+        ("therapy", {"kind": "measure", "label": "Pain at rest (NPRS)", "value": "4", "category": "pain"}),
+    ):
+        locked = await client.post(f"/api/v1/patients/{patient_id}/{path}", headers=student, params={"role": "student"}, json=body)
+        assert locked.status_code == 403, (path, locked.text)
 
 
 @pytest.mark.asyncio

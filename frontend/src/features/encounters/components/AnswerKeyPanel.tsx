@@ -9,7 +9,12 @@ export default function AnswerKeyPanel({ role, patientId }: { role: Role; patien
   return (
     <Box>
       <Typography component="h2" variant="subtitle1" sx={{ fontWeight: 700, mb: 1 }}>Answer key</Typography>
-      {loaded.error && <Alert severity="error">{loaded.error.message}</Alert>}
+      {loaded.error && (role === "student" ? (
+        // Students only get the key after their instructor releases it. Until then this is expected, not an error.
+        <Typography variant="body2" color="text.secondary">Your instructor hasn't released the answer key for this case yet.</Typography>
+      ) : (
+        <Alert severity="error">{loaded.error.message}</Alert>
+      ))}
       {!loaded.data && !loaded.error && <LinearProgress aria-label="Loading answer key" />}
       {loaded.data && <KeyBody keyData={loaded.data} />}
     </Box>

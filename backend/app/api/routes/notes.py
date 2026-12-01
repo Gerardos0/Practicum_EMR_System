@@ -293,6 +293,11 @@ async def addendum(
     await ensure_visible(db, patient, user, role, rows, request_ip=_ip(request))
     if role == "student" and note.author_id != user.id:
         ensure_can_read(note, user, role)
+    if role == "student":
+        from app.services.charts import GRADED_MESSAGE, is_graded_lock
+
+        if is_graded_lock(patient):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, GRADED_MESSAGE)
     await ensure_course_open(db, patient.course_id)
     await add_addendum(db, note, user, body.body, _ip(request), patient.course_id)
     await db.commit()

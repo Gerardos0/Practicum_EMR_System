@@ -22,6 +22,8 @@ export function canChartPatient(role: Role, patient: Patient, userId: string): b
   if (role === "admin") return false;
   if (role !== "student") return true;
   if (patient.mode === "simulation") return Boolean(patient.viewerStation);
+  // Once graded, a case is done. The student can still read all of it.
+  if (patient.graded) return false;
   if (patient.mode === "practice" && !patient.ownerId) return true;
   return patient.ownerId === userId;
 }
