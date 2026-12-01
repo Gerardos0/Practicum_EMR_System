@@ -16,10 +16,11 @@ export const CASELOAD_VIEWS = [
   },
   {
     id: "awaiting",
-    label: "Needs review",
-    short: "Review",
-    emptyTitle: "No notes awaiting review",
-    emptyBody: "Submitted notes waiting for an instructor appear here.",
+    // Students read "Needs review" as work for them. These notes are waiting on the instructor.
+    label: "Waiting on instructor",
+    short: "Waiting",
+    emptyTitle: "Nothing waiting on your instructor",
+    emptyBody: "Notes you submit for co-signature show up here until your instructor reviews them.",
   },
   {
     id: "flags",

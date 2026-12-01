@@ -66,7 +66,7 @@ export default function StudentDashboard() {
           icon={<ReplayOutlined fontSize="small" />}
         />
         <StatCard
-          label="Needs review"
+          label="Waiting on instructor"
           value={pending.length}
           tone="navySoft"
           to={caseloadHref("awaiting")}

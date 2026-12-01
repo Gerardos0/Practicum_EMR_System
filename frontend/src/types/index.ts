@@ -258,6 +258,8 @@ export interface Patient {
   hasPhoto?: boolean;
   simulationPhase?: SimulationPhase | null;
   viewerStation?: "nurse" | "pharmacist" | "provider" | null;
+  /** The student's own note on this case is co-signed: the case is done and read-only for them. */
+  graded?: boolean;
 }
 
 export type NoteStatus = "draft" | "signed" | "pending_review" | "returned" | "cosigned";

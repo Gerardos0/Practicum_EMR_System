@@ -772,3 +772,47 @@ async def test_instructor_assigns_and_unassigns_assessment_copy(client):
         json={"sourcePatientId": source["id"], "ownerId": me["user"]["id"]},
     )
     assert reassigned.status_code == 200, reassigned.text
+
+
+@pytest.mark.asyncio
+async def test_graded_case_is_read_only_for_the_student_but_fully_visible(client):
+    headers, _ = await login(client, "clarissa.dominguez@miners.utep.edu")
+    course = await course_id(client, headers, "PHAR 5320")
+    chart = await patient_by_mrn(client, headers, course, "student", "TR-10112-CD")
+    assert chart["graded"] is True
+    params = {"role": "student"}
+
+    # Everything stays readable: the chart, the note with its feedback, and the intake.
+    opened = await client.get(f"/api/v1/patients/{chart['id']}", headers=headers, params=params)
+    assert opened.status_code == 200 and opened.json()["graded"] is True
+    notes = await client.get(f"/api/v1/patients/{chart['id']}/notes", headers=headers, params=params)
+    assert notes.status_code == 200 and notes.json()[0]["status"] == "cosigned"
+    note_id = notes.json()[0]["id"]
+    note = await client.get(f"/api/v1/notes/{note_id}", headers=headers, params=params)
+    assert note.status_code == 200
+    intake = await client.get(f"/api/v1/patients/{chart['id']}/intake", headers=headers, params=params)
+    assert intake.status_code == 200
+    grades = await client.get("/api/v1/my-grades", headers=headers, params={"role": "student", "course_id": course})
+    assert any(g["patientId"] == chart["id"] and g["released"] for g in grades.json())
+
+    # Nothing can be changed.
+    writes = [
+        ("post", f"/api/v1/patients/{chart['id']}/allergies", {"substance": "Peanuts", "category": "food"}),
+        ("post", f"/api/v1/patients/{chart['id']}/vitals", {"label": "BP", "value": "120/80 mmHg"}),
+        ("patch", f"/api/v1/patients/{chart['id']}/status", {"encounter": "Roomed"}),
+        ("post", f"/api/v1/patients/{chart['id']}/notes", {"templateId": "pharmacy_mtm", "discipline": "pharmacy"}),
+        ("post", f"/api/v1/notes/{note_id}/addenda", {"body": "One more thing."}),
+    ]
+    for method, url, body in writes:
+        response = await getattr(client, method)(url, headers=headers, params=params, json=body)
+        assert response.status_code == 403, (url, response.text)
+        assert "graded" in response.json()["detail"], url
+
+    # A case that is not graded yet stays editable.
+    practice = await patient_by_mrn(client, headers, course, "student", "TR-20001")
+    assert practice["graded"] is False
+    added = await client.post(
+        f"/api/v1/patients/{practice['id']}/vitals", headers=headers, params=params,
+        json={"label": "BP", "value": "120/80 mmHg"},
+    )
+    assert added.status_code == 200, added.text

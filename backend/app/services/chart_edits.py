@@ -227,8 +227,8 @@ async def _simulation_nurse(db, patient: Patient, actor: User, role: str) -> Non
 async def add_vital(db, patient: Patient, actor: User, role: str, body: dict, ip: str | None) -> None:
     if patient.mode == "simulation":
         await _simulation_nurse(db, patient, actor, role)
-    elif not _can_edit_section(role, patient, "vitals"):
-        _deny("vitals")
+    else:
+        _require_section(role, patient, actor, "vitals")
     label = (body.get("label") or "").strip()
     value = (body.get("value") or "").strip()
     if not label or not value:
@@ -254,8 +254,8 @@ async def add_vital(db, patient: Patient, actor: User, role: str, body: dict, ip
 async def mark_vital_entered_in_error(db, patient: Patient, actor: User, role: str, vital_id: uuid.UUID, ip: str | None) -> None:
     if patient.mode == "simulation":
         await _simulation_nurse(db, patient, actor, role)
-    elif not _can_edit_section(role, patient, "vitals"):
-        _deny("vitals")
+    else:
+        _require_section(role, patient, actor, "vitals")
     row = _find(patient.vitals, vital_id, "Vital")
     if row.status == "entered_in_error":
         raise HTTPException(status.HTTP_409_CONFLICT, "That vital was already marked entered in error.")
@@ -266,8 +266,8 @@ async def mark_vital_entered_in_error(db, patient: Patient, actor: User, role: s
 async def add_lung_sound(db, patient: Patient, actor: User, role: str, body: dict, ip: str | None) -> None:
     if patient.mode == "simulation":
         await _simulation_nurse(db, patient, actor, role)
-    elif not _can_edit_section(role, patient, "lung_sounds"):
-        _deny("lung_sounds")
+    else:
+        _require_section(role, patient, actor, "lung_sounds")
     location = (body.get("location") or "").strip().upper()
     finding = (body.get("finding") or "").strip().lower()
     if location not in LUNG_SOUND_LOCATIONS:
@@ -298,8 +298,8 @@ async def mark_lung_sound_entered_in_error(
 ) -> None:
     if patient.mode == "simulation":
         await _simulation_nurse(db, patient, actor, role)
-    elif not _can_edit_section(role, patient, "lung_sounds"):
-        _deny("lung_sounds")
+    else:
+        _require_section(role, patient, actor, "lung_sounds")
     row = _find(patient.lung_sounds, lung_sound_id, "Lung sound")
     if row.status == "entered_in_error":
         raise HTTPException(status.HTTP_409_CONFLICT, "That lung sound was already marked entered in error.")
@@ -441,8 +441,10 @@ async def submit_medication_order(
         station = await station_for(db, patient.id, actor.id)
         if station not in {"nurse", "pharmacist", "provider"} and not can(role, "case:author"):
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Only a simulation station can submit a fill for verification.")
-    elif not (_can_edit_section(role, patient, "medications") or can(role, "case:author")):
-        _deny("medications")
+    else:
+        ensure_student_may_chart(patient, actor, role)
+        if not (_can_edit_section(role, patient, "medications") or can(role, "case:author")):
+            _deny("medications")
     med = _find(patient.medications, medication_id, "Medication")
     if med.status != "active":
         raise HTTPException(status.HTTP_409_CONFLICT, "Only an active medication can be submitted for verification.")
@@ -484,6 +486,8 @@ async def review_medication_order(
     patient: Patient,
 ) -> MedicationOrder:
     if decision == "resubmit":
+        if patient.mode != "simulation":
+            ensure_student_may_chart(patient, reviewer, role)
         if order.status != "held":
             raise HTTPException(status.HTTP_409_CONFLICT, "Only a held fill can be resubmitted.")
         if not (

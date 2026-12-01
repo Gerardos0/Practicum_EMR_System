@@ -133,8 +133,10 @@ export default function SummaryTab({ patient: p, notes, onAdvance, onChange }: P
     if (mine.some((n) => n.status === "cosigned")) {
       return {
         severity: "success" as const,
-        title: "Note co-signed",
-        body: "Signed. Add an addendum if something new comes up.",
+        title: p.graded ? "Graded" : "Note co-signed",
+        body: p.graded
+          ? "This case is done and read-only. Your note, score and your instructor's feedback stay open to read."
+          : "Signed. Add an addendum if something new comes up.",
         action: null,
       };
     }

@@ -155,6 +155,8 @@ def patient_out(patient: Patient, *, owner_name: str | None, viewer_role: str | 
         "has_photo": bool(patient.photo),
         "simulation_phase": patient.simulation_phase,
         "viewer_station": viewer_station,
+        # Set for a student whose own note on this case is co-signed: the case is done and read-only.
+        "graded": bool(patient.__dict__.get("_graded_lock")),
         "family_history": patient.family_history,
         "surgical_history": patient.surgical_history,
         "social_history": patient.social_history,
