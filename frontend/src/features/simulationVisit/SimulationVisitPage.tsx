@@ -20,6 +20,7 @@ export default function SimulationVisitPage() {
   const { patientId = "" } = useParams();
   const navigate = useNavigate();
   const { user, activeRole } = useSession();
+  const [vitalsConfirmed, setVitalsConfirmed] = useState(false);
   const [chartChecked, setChartChecked] = useState(false);
 
   const patient = useAsync(() => getPatient(activeRole, patientId), [patientId, activeRole]);
@@ -58,8 +59,8 @@ export default function SimulationVisitPage() {
 
   const progress = useMemo(() => {
     if (!p) return null;
-    return resolveVisitProgress(p, notes.data ?? [], user.id, { chartChecked });
-  }, [p, notes.data, user.id, chartChecked]);
+    return resolveVisitProgress(p, notes.data ?? [], user.id, { vitalsConfirmed, chartChecked });
+  }, [p, notes.data, user.id, vitalsConfirmed, chartChecked]);
 
   useEffect(() => {
     if (p && p.mode !== "simulation") {
@@ -89,6 +90,10 @@ export default function SimulationVisitPage() {
 
   const runCta = () => {
     if (!cta) return;
+    if (cta.action === "mark-vitals") {
+      setVitalsConfirmed(true);
+      return;
+    }
     if (cta.action === "mark-chart") {
       setChartChecked(true);
       return;
