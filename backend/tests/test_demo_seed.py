@@ -66,7 +66,9 @@ async def test_clarissa_has_two_graded_assignments(db_session):
 
     clarissa = await db_session.scalar(select(User).where(User.email == "clarissa.dominguez@miners.utep.edu"))
     charts = (await db_session.scalars(
-        select(Patient).where(Patient.owner_id == clarissa.id, Patient.deleted_at.is_(None))
+        select(Patient).where(
+            Patient.owner_id == clarissa.id, Patient.deleted_at.is_(None), Patient.mrn.in_(["TR-10030-CD", "TR-10112-CD"]),
+        )
     )).all()
     assert sorted(row.mrn for row in charts) == ["TR-10030-CD", "TR-10112-CD"]
     for chart in charts:
@@ -154,3 +156,35 @@ async def test_demo_shows_one_pharmacy_practice_case_with_a_dose_flag(db_session
     flagged = [med for med in rosa.medications if med.flags]
     assert [med.name for med in flagged] == ["Potassium chloride ER"]
     assert flagged[0].flags[0]["code"] == "missing_unit"
+
+
+@pytest.mark.asyncio
+async def test_clarissa_has_a_fresh_gloria_ramos_case_for_the_pharmacy_demo(db_session):
+    from app.models.clinical import ClinicalNote
+
+    clarissa = await db_session.scalar(select(User).where(User.email == "clarissa.dominguez@miners.utep.edu"))
+    charts = (await db_session.scalars(
+        select(Patient).where(Patient.owner_id == clarissa.id, Patient.deleted_at.is_(None))
+    )).all()
+    gloria = [row for row in charts if row.last_name == "Ramos"]
+    assert len(gloria) == 1
+    assert gloria[0].mode == "assessment"
+    assert gloria[0].encounter_status == "In progress"
+    notes = await db_session.scalar(select(func.count()).select_from(ClinicalNote).where(ClinicalNote.patient_id == gloria[0].id))
+    assert notes == 0
+    assert len(charts) == 3  # the two graded assignments plus this one
+
+
+@pytest.mark.asyncio
+async def test_startup_never_adds_a_second_gloria_copy(db_session):
+    from app.models.clinical import Course
+    from app.scripts.seed import _ensure_fresh_pharmacy_visit
+
+    clarissa = await db_session.scalar(select(User).where(User.email == "clarissa.dominguez@miners.utep.edu"))
+    gerardo = await db_session.scalar(select(User).where(User.email == "gerardo.sillas@utep.edu"))
+    phar = await db_session.scalar(select(Course).where(Course.code == "PHAR 5320").order_by(Course.term.desc()))
+    mine = select(Patient.id).where(Patient.owner_id == clarissa.id, Patient.last_name == "Ramos", Patient.deleted_at.is_(None))
+    before = (await db_session.scalars(mine)).all()
+    await _ensure_fresh_pharmacy_visit(db_session, phar, gerardo)
+    await db_session.flush()
+    assert (await db_session.scalars(mine)).all() == before
