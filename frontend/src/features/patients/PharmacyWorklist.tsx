@@ -7,6 +7,7 @@ import { can } from "../../utils/permissions";
 import { utep } from "../../theme/tokens";
 import CountTabs from "../../components/CountTabs";
 import EmptyState from "../../components/EmptyState";
+import { SimulationBadge } from "../../components/SimulationMode";
 import { byPatientName, byRoom, isAssignedTo, isCheckedIn, isInRoom, isWaitingRoom, placeLabel } from "./tracker";
 
 interface Props {
@@ -150,6 +151,7 @@ export default function PharmacyWorklist({ rows, query, onAssign, onReset, onUna
                       >
                         <Box component="td">{placeLabel(patient) || "—"}</Box>
                         <Box component="td">
+                          {patient.mode === "simulation" && <SimulationBadge sx={{ mb: 0.5, height: 18, fontSize: 10 }} />}
                           <Typography sx={{ fontWeight: 800, color: utep.navy, fontSize: 14 }}>
                             {patient.lastName}, {patient.firstName}
                           </Typography>

@@ -102,7 +102,7 @@ export default function StudentDashboard() {
       </StatGrid>
 
       {simulations.length > 0 && (
-        <Panel title="Live simulations" accent flush action={{ label: "All simulations", to: caseloadHref("simulations") }}>
+        <Panel title="Live simulations" simulation flush action={{ label: "All simulations", to: caseloadHref("simulations") }}>
           <Box component="ul" aria-label="Live simulations" sx={listSx}>
             {simulations.slice(0, 6).map((row) => (
               <TrackerRow

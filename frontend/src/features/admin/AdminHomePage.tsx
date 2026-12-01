@@ -110,6 +110,7 @@ function CheckedInRow({ row, course }: { row: PatientRow; course: Course }) {
       primary={course.code}
       secondary={patient.chiefComplaint || "No chief complaint"}
       highlight={abnormal}
+      simulation={patient.mode === "simulation"}
       onOpen={open}
       ariaLabel={`Open chart for ${patient.lastName}, ${patient.firstName}${abnormal ? ", abnormal results" : ""}`}
       actions={(

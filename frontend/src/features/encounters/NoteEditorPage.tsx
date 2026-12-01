@@ -18,6 +18,7 @@ import { listCpt } from "../../api/reference";
 import { useAsync } from "../../utils/useAsync";
 import NoteStatusChip from "../../components/NoteStatusChip";
 import PageError from "../../components/PageError";
+import { SimulationBadge } from "../../components/SimulationMode";
 import PatientBanner from "../patients/components/PatientBanner";
 import BackLink from "../../components/BackLink";
 import ChartReference from "../patients/components/ChartReference";
@@ -496,7 +497,10 @@ export default function NoteEditorPage() {
         {/* Side panel */}
         <Stack spacing={2} sx={{ position: { lg: "sticky" }, top: { lg: 88 } }}>
           <Paper sx={{ p: 2.5 }}>
-            <Typography component="h2" variant="subtitle1" sx={{ mb: 1 }}>{isSimulation ? "Simulation note" : isAssessment ? "Submission" : "Practice note"}</Typography>
+            <Typography component="h2" variant="subtitle1" sx={{ mb: 1 }}>
+              {isSimulation ? "Simulation note" : isAssessment ? "Submission" : "Practice note"}
+              {isSimulation && <SimulationBadge sx={{ ml: 1, verticalAlign: "middle" }} />}
+            </Typography>
             <NoteProgress note={note} />
             {activeRole !== "student" && <CourseRubricPanel guide={guide.data} fileName={guide.data?.file_name} />}
             {activeRole === "student" && note.status === "cosigned" && (
