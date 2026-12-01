@@ -172,7 +172,8 @@ async def test_clarissa_has_a_fresh_gloria_ramos_case_for_the_pharmacy_demo(db_s
     assert gloria[0].encounter_status == "In progress"
     notes = await db_session.scalar(select(func.count()).select_from(ClinicalNote).where(ClinicalNote.patient_id == gloria[0].id))
     assert notes == 0
-    assert len(charts) == 3  # the two graded assignments plus this one
+    pharmacy = [row for row in charts if row.course_id == gloria[0].course_id]
+    assert len(pharmacy) == 3  # the two graded assignments plus this one
 
 
 @pytest.mark.asyncio
@@ -188,3 +189,28 @@ async def test_startup_never_adds_a_second_gloria_copy(db_session):
     await _ensure_fresh_pharmacy_visit(db_session, phar, gerardo)
     await db_session.flush()
     assert (await db_session.scalars(mine)).all() == before
+
+
+@pytest.mark.asyncio
+async def test_clarissa_has_two_graded_pt_assignments(db_session):
+    from app.models.clinical import ClinicalNote, Course, CourseMembership
+
+    clarissa = await db_session.scalar(select(User).where(User.email == "clarissa.dominguez@miners.utep.edu"))
+    pt = await db_session.scalar(select(Course).where(Course.code == "PHYT 6310"))
+    seat = await db_session.scalar(select(CourseMembership).where(
+        CourseMembership.user_id == clarissa.id, CourseMembership.course_id == pt.id,
+    ))
+    assert seat is not None and seat.deactivated_at is None
+    charts = (await db_session.scalars(
+        select(Patient).where(Patient.owner_id == clarissa.id, Patient.course_id == pt.id, Patient.deleted_at.is_(None))
+    )).all()
+    assert sorted(row.mrn for row in charts) == ["TR-63001-CD", "TR-63002-CD"]
+    totals = []
+    for chart in charts:
+        notes = (await db_session.scalars(select(ClinicalNote).where(
+            ClinicalNote.patient_id == chart.id, ClinicalNote.archived.is_(False),
+        ))).all()
+        assert [note.status for note in notes] == ["cosigned"]
+        totals.append(sum(item["score"] for item in notes[0].rubric_scores["criteria"]))
+        assert chart.encounter_status == "Checked out"
+    assert sorted(totals) == [86, 93]
