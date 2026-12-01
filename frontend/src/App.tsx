@@ -26,6 +26,7 @@ import DashboardPage from "./features/dashboard/DashboardPage";
 import AboutPage from "./features/about/AboutPage";
 import NotFoundPage from "./pages/NotFoundPage";
 import LabCheckinPage from "./features/simLab/LabCheckinPage";
+import SimulationPage from "./features/simulation/SimulationPage";
 import MyGradesPage from "./features/grades/MyGradesPage";
 import SimulationVisitPage from "./features/simulationVisit/SimulationVisitPage";
 import TeachingPage from "./features/teaching/TeachingPage";
@@ -87,6 +88,7 @@ export default function App() {
                   </Route>
                   <Route element={<RequireAuth roles={["student", "instructor"]} />}>
                     <Route path="/patients" element={<PatientListPage />} />
+                    <Route path="/simulation" element={<SimulationPage />} />
                   </Route>
 
                   <Route element={<RequireAuth roles={["student"]} />}>

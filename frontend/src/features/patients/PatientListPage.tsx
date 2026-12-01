@@ -17,16 +17,22 @@ import TrackerRow from "./TrackerRow";
 import { byPatientName, matchesPatientQuery } from "./tracker";
 import { CASELOAD_VIEWS, caseloadViewMeta, matchesCaseload, parseCaseloadView, type CaseloadView } from "./caseload";
 import { patientChartPath } from "./simulation";
+import { rowsInScope, type WorkScope } from "./boardLists";
 
-export default function PatientListPage() {
+interface Props {
+  /** Class work (the default) or the Simulation page. The two never share a list. */
+  scope?: WorkScope;
+}
+
+export default function PatientListPage({ scope = "class" }: Props) {
   const navigate = useNavigate();
   const { user, activeRole, courseId } = useSession();
   const isStudent = activeRole === "student";
   const [params, setParams] = useSearchParams();
   const query = params.get("q") ?? "";
-  const view = isStudent ? parseCaseloadView(params.get("view")) : undefined;
+  const view = isStudent && scope === "class" ? parseCaseloadView(params.get("view")) : undefined;
   const viewMeta = view ? caseloadViewMeta(view) : undefined;
-  usePageHeading(viewMeta?.label ?? "Patients");
+  usePageHeading(scope === "simulation" ? null : viewMeta?.label ?? "Patients");
   const [resetTarget, setResetTarget] = useState<PatientRow>();
   const [unassignTarget, setUnassignTarget] = useState<PatientRow>();
   const [assignOpen, setAssignOpen] = useState(false);
@@ -37,8 +43,8 @@ export default function PatientListPage() {
   const canReset = can(activeRole, "patient:reset_practice");
 
   const clinical = useMemo(
-    () => (rows.data ?? []).filter((r) => r.patient.mode !== "case"),
-    [rows.data],
+    () => rowsInScope(rows.data ?? [], scope),
+    [rows.data, scope],
   );
   const scopeId = isStudent ? user.id : undefined;
   const searched = clinical.filter((r) => matchesPatientQuery(r, query));
@@ -101,7 +107,7 @@ export default function PatientListPage() {
             panelId="caseload-panel"
             value={view}
             onChange={(id) => selectCategory(id as CaseloadView)}
-            tabs={CASELOAD_VIEWS.filter((item) => item.id !== "in-clinic" || item.id === view || clinical.some((r) => r.patient.mode === "simulation")).map((item) => ({
+            tabs={CASELOAD_VIEWS.map((item) => ({
               id: item.id,
               label: item.short,
               count: searched.filter((row) => matchesCaseload(row, item.id, scopeId)).length,
@@ -147,7 +153,7 @@ export default function PatientListPage() {
       ) : (
         <StatusBoard
           rows={searched}
-          hasSimulation={clinical.some((r) => r.patient.mode === "simulation")}
+          scope={scope}
           query={query}
           onAssign={() => setAssignOpen(true)}
           onReset={setResetTarget}

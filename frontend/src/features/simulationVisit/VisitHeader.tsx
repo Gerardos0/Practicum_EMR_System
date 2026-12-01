@@ -49,13 +49,13 @@ export default function VisitHeader({ patient }: { patient: Patient }) {
         <Button
           size="small"
           variant="outlined"
-          onClick={() => navigate(homePathFor(activeRole))}
+          onClick={() => navigate(activeRole === "admin" ? homePathFor(activeRole) : "/simulation")}
           sx={{
             color: "#fff", borderColor: "rgba(255,255,255,0.45)",
             "&:hover": { borderColor: "#fff", bgcolor: "rgba(255,255,255,0.08)" },
           }}
         >
-          Exit to classroom
+          {activeRole === "admin" ? "Exit to classroom" : "Exit to Simulation"}
         </Button>
       </Box>
     </Box>

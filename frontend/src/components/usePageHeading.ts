@@ -11,11 +11,12 @@ export interface HeadingCtx {
 
 export const PageHeadingContext = createContext<HeadingCtx | null>(null);
 
-export function usePageHeading(title: string) {
+/** Pass null from a component embedded in another page, so it leaves that page's heading alone. */
+export function usePageHeading(title: string | null) {
   const ctx = useContext(PageHeadingContext);
   const setHeading = ctx?.setHeading;
   useEffect(() => {
-    if (!setHeading) return;
+    if (!setHeading || title === null) return;
     setHeading({ title });
     return () => setHeading(null);
   }, [setHeading, title]);
