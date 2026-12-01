@@ -60,10 +60,8 @@ from app.services.chart_edits import (
     update_allergy,
     update_medication,
 )
-from app.services.access import can, ensure_course_open, ensure_student_may_enter, may_read_note, memberships_for, require, require_course
-from app.services.answer_keys import deny_answer_key, read_answer_key, release_answer_key
 from app.services.access import can, ensure_course_open, ensure_student_may_enter, may_read_note, memberships_for, require, require_course, require_held_role
-from app.services.answer_keys import deny_answer_key, read_answer_key
+from app.services.answer_keys import deny_answer_key, read_answer_key, release_answer_key
 from app.services.cases import deny_triggers, grading_guide_for, triggers_for
 from app.services.audit import log_event
 from app.services.charts import apply_status, assign_case, ensure_student_may_chart, ensure_visible, load_patient, owner_name_for, reset_practice, start_visit, unassign_case
