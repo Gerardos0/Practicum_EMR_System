@@ -6,7 +6,7 @@ import os
 import uuid
 from datetime import date, datetime, timezone
 
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.orm import selectinload
 
 import app.models  # noqa: F401
@@ -20,7 +20,6 @@ from app.models.clinical import (
     CaseAnswerKey,
     ClinicalNote,
     Course,
-    NoteComment,
     CourseMembership,
     Encounter,
     LabResult,
@@ -205,6 +204,7 @@ async def _seed_courses_and_people(db, roles, disciplines, password: str | None)
     await _ensure_patient_portal_user(db, roles["patient"], rosa, hashed)
     await _more_demo(db, phar, daniel, clarissa, ana, gerardo, pharmacy, therapy)
     await _mixed_names(db, phar, pt, daniel, luis, gerardo, joe, pharmacy, therapy, hashed)
+    await _simulations(db, gerardo)
 
 
 async def _course(db, code: str, title: str, term: str, rubric: str, *, guardrail_profile: str = "practicum") -> Course:
@@ -333,10 +333,10 @@ async def _charts(
     nadine = await _ensure_chart(db, "TR-20009", lambda: _nadine(phar))
     sofia = await _ensure_chart(db, "TR-20021", lambda: _sofia(pt))
     deshawn = await _ensure_chart(db, "TR-20022", lambda: _deshawn(pt))
-    einstein_ana = await _ensure_chart(db, "TR-10057-AR", lambda: _t2dm(phar, ana, "TR-10057-AR"))
-    einstein_sam = await _ensure_chart(db, "TR-10057-ST", lambda: _t2dm(phar, sam, "TR-10057-ST"))
-    einstein_daniel = await _ensure_chart(db, "TR-10057-DR", lambda: _t2dm(phar, daniel, "TR-10057-DR"))
-    einstein_clarissa = await _ensure_chart(db, "TR-10057-CD", lambda: _t2dm(phar, clarissa, "TR-10057-CD"))
+    escobedo_ana = await _ensure_chart(db, "TR-10057-AR", lambda: _t2dm(phar, ana, "TR-10057-AR"))
+    escobedo_sam = await _ensure_chart(db, "TR-10057-ST", lambda: _t2dm(phar, sam, "TR-10057-ST"))
+    escobedo_daniel = await _ensure_chart(db, "TR-10057-DR", lambda: _t2dm(phar, daniel, "TR-10057-DR"))
+    escobedo_clarissa = await _ensure_chart(db, "TR-10057-CD", lambda: _t2dm(phar, clarissa, "TR-10057-CD"))
     carmen = await _ensure_chart(db, "TR-10112-CD", lambda: _carmen(phar, clarissa))
     james = await _ensure_chart(db, "TR-10140-DR", lambda: _james(phar, daniel))
     linh = await _ensure_chart(db, "TR-10088-LO", lambda: _linh(pt, luis))
@@ -352,24 +352,20 @@ async def _charts(
     _fill_nadine(nadine)
     _fill_sofia(sofia)
     _fill_deshawn(deshawn)
-    for copy in (einstein_ana, einstein_sam, einstein_daniel, einstein_clarissa):
+    for copy in (escobedo_ana, escobedo_sam, escobedo_daniel, escobedo_clarissa):
         _fill_t2dm(copy)
     _fill_carmen(carmen)
     _fill_james(james)
     _fill_linh(linh)
-    maya = await _ensure_chart(db, "CASE-10001", lambda: _maya(phar, gerardo))
-    andre = await _ensure_chart(db, "CASE-10002", lambda: _andre(pt, gerardo))
-    await _ensure_answer_key(db, maya, gerardo, _maya_key())
-    await _ensure_answer_key(db, andre, gerardo, _andre_key())
-    await db.flush()
+    maya, andre = await _ensure_cases(db, phar, pt, gerardo)
     await _demo_case_work(db, maya, andre, ana, clarissa, luis, gerardo, pharmacy, therapy)
 
     for practice in (rosa, elena, marcus, hector, priya, omar, keisha, tomas, nadine, sofia, deshawn):
         if not practice.snapshot:
             practice.snapshot = await _chart_snapshot(db, practice)
 
-    await _ensure_appointment(db, einstein_ana.id, datetime(2026, 12, 15, 9, 30, tzinfo=timezone.utc), "Diabetes follow-up", "Pharmacy clinic")
-    await _ensure_appointment(db, einstein_daniel.id, datetime(2026, 10, 20, 14, 0, tzinfo=timezone.utc), "A1C recheck", "Pharmacy clinic")
+    await _ensure_appointment(db, escobedo_ana.id, datetime(2026, 12, 15, 9, 30, tzinfo=timezone.utc), "Diabetes follow-up", "Pharmacy clinic")
+    await _ensure_appointment(db, escobedo_daniel.id, datetime(2026, 10, 20, 14, 0, tzinfo=timezone.utc), "A1C recheck", "Pharmacy clinic")
     await _ensure_appointment(db, carmen.id, datetime(2026, 10, 8, 16, 0, tzinfo=timezone.utc), "INR follow-up", "Anticoagulation clinic")
     await _ensure_appointment(db, marcus.id, datetime(2026, 9, 29, 14, 0, tzinfo=timezone.utc), "PT visit #5", "Physical Therapy")
     await _ensure_appointment(db, linh.id, datetime(2026, 10, 2, 11, 0, tzinfo=timezone.utc), "PT visit #2", "Physical Therapy")
@@ -381,11 +377,11 @@ async def _charts(
     await _ensure_appointment(db, deshawn.id, datetime(2026, 10, 6, 11, 30, tzinfo=timezone.utc), "Gait training", "Physical Therapy")
 
     if nursing:
-        await _ensure_referral(db, einstein_sam.id, nursing.id, gerardo.id, "Diabetes education and foot-care teaching.", "routine")
+        await _ensure_referral(db, escobedo_sam.id, nursing.id, gerardo.id, "Diabetes education and foot-care teaching.", "routine")
         await _ensure_referral(db, james.id, nursing.id, daniel.id, "Heart-failure daily-weight teaching.", "urgent")
 
     sam_note = await _ensure_note(
-        db, einstein_sam, sam, pharmacy, gerardo,
+        db, escobedo_sam, sam, pharmacy, gerardo,
         status="pending_review", template_id="pharmacy_mtm",
         content={
             "reason": "Diabetes follow-up, elevated home glucose.",
@@ -400,11 +396,11 @@ async def _charts(
         created=datetime(2026, 9, 22, 15, 2, tzinfo=timezone.utc),
         signed=datetime(2026, 9, 22, 15, 40, tzinfo=timezone.utc),
     )
-    await _ensure_audit(db, sam.id, "chart.view", "patient", einstein_sam.id, phar.id, datetime(2026, 9, 22, 15, 2, 11, tzinfo=timezone.utc))
+    await _ensure_audit(db, sam.id, "chart.view", "patient", escobedo_sam.id, phar.id, datetime(2026, 9, 22, 15, 2, 11, tzinfo=timezone.utc))
     await _ensure_audit(db, sam.id, "note.sign_submit", "note", sam_note.id, phar.id, datetime(2026, 9, 22, 15, 40, 2, tzinfo=timezone.utc))
 
     ana_note = await _ensure_note(
-        db, einstein_ana, ana, pharmacy, gerardo,
+        db, escobedo_ana, ana, pharmacy, gerardo,
         status="cosigned", template_id="pharmacy_mtm",
         content={
             "reason": "Type 2 diabetes follow-up.",
@@ -427,7 +423,7 @@ async def _charts(
     await _ensure_addendum(db, ana_note, ana, "Patient's insurance confirmed empagliflozin on formulary with a PA.")
 
     daniel_note = await _ensure_note(
-        db, einstein_daniel, daniel, pharmacy, gerardo,
+        db, escobedo_daniel, daniel, pharmacy, gerardo,
         status="returned", template_id="pharmacy_mtm",
         content={
             "reason": "High sugars.",
@@ -450,7 +446,7 @@ async def _charts(
     await _ensure_audit(db, gerardo.id, "note.return", "note", daniel_note.id, phar.id, datetime(2026, 9, 25, 10, 5, tzinfo=timezone.utc))
 
     await _ensure_note(
-        db, einstein_clarissa, clarissa, pharmacy, gerardo,
+        db, escobedo_clarissa, clarissa, pharmacy, gerardo,
         status="draft", template_id="pharmacy_mtm",
         content={
             "reason": "Diabetes follow-up. Patient reports thirst and high home readings.",
@@ -1055,10 +1051,10 @@ def _contacts(
 def _rosa(course: Course) -> Patient:
     chart = _patient(
         mrn="TR-20001", first="Rosa", last="Villalobos", preferred="Rosie", dob="1958-07-02", sex="Female",
-        pronouns="she/her", course=course, mode="practice", case_key="practice_a", label="Test Patient A",
+        pronouns="she/her", course=course, mode="practice", case_key="practice_a", label="Practice: Hypertension",
         cc="Blood pressure check and medication review.",
         hpi="68-year-old female with hypertension here for a 3-month follow-up. Reports occasional ankle swelling in the evenings. Home readings 140s/80s. Takes both BP pills with breakfast.",
-        lifecycle="Active", encounter_status="Checked in", care="Outpatient",
+        lifecycle="Active", encounter_status="In progress", care="Outpatient",
         family="Sister: stroke at 70. Mother: hypertension.", surgical="Cholecystectomy (2004). Cataract OU (2019).",
         social="Widowed, lives alone. Former smoker, quit 2001 (30 pack-years). No alcohol. Walks the dog daily.",
         encounter_type="Office visit",
@@ -1115,7 +1111,7 @@ def _fill_rosa(chart: Patient) -> None:
 def _elena(course: Course) -> Patient:
     chart = _patient(
         mrn="TR-20003", first="Elena", last="Salazar", preferred=None, dob="1949-11-08", sex="Female",
-        pronouns="she/her", course=course, mode="practice", case_key="practice_c", label="Test Patient C",
+        pronouns="she/her", course=course, mode="practice", case_key="practice_c", label="Practice: Anticoagulation",
         cc="Warfarin teaching after a new DVT.",
         hpi="76-year-old female started on warfarin 5 days ago for a right-leg DVT. First clinic INR today. Using a pillbox. Diet includes spinach 3–4 nights a week.",
         lifecycle="Active", encounter_status="In progress", care="Outpatient",
@@ -1152,10 +1148,10 @@ def _fill_elena(chart: Patient) -> None:
 def _marcus(course: Course) -> Patient:
     chart = _patient(
         mrn="TR-20002", first="Marcus", last="Hill", preferred=None, dob="1992-01-19", sex="Male", pronouns="he/him",
-        course=course, mode="practice", case_key="practice_b", label="Test Patient B",
+        course=course, mode="practice", case_key="practice_b", label="Practice: Knee rehab",
         cc="Right knee stiffness 6 weeks after ACL reconstruction.",
         hpi="34-year-old male, 6 weeks post right ACL reconstruction. Pain 3/10 with stairs. Walking without crutches. Quad lag on straight-leg raise.",
-        lifecycle="Active", encounter_status="Scheduled", care="Outpatient", program="Plan of care active",
+        lifecycle="Active", encounter_status="In progress", care="Outpatient", program="Plan of care active",
         family="Father: OA of the knee.", surgical="Right ACL reconstruction (Aug 2026).",
         social="Recreational soccer player. Office job. Never smoker.",
         encounter_type="PT visit #4",
@@ -1184,10 +1180,10 @@ def _fill_marcus(chart: Patient) -> None:
 def _hector(course: Course) -> Patient:
     chart = _patient(
         mrn="TR-20004", first="Hector", last="Morales", preferred=None, dob="1955-03-22", sex="Male",
-        pronouns="he/him", course=course, mode="practice", case_key="practice_copd", label="Test Patient D",
+        pronouns="he/him", course=course, mode="practice", case_key="practice_copd", label="Practice: COPD",
         cc="Short of breath and inhaler technique check.",
         hpi="71-year-old male with COPD. Using albuterol 4–5 times most days. Woke twice last week coughing. Continues to smoke ½ pack/day. No fever.",
-        lifecycle="Active", encounter_status="Checked in", care="Outpatient",
+        lifecycle="Active", encounter_status="In progress", care="Outpatient",
         family="Father: lung cancer.", surgical="None.",
         social="Lives with wife. Current smoker 40 pack-years. Rare alcohol.",
         encounter_type="COPD clinic",
@@ -1219,10 +1215,10 @@ def _fill_hector(chart: Patient) -> None:
 def _priya(course: Course) -> Patient:
     chart = _patient(
         mrn="TR-20005", first="Priya", last="Nair", preferred=None, dob="1978-06-14", sex="Female",
-        pronouns="she/her", course=course, mode="practice", case_key="practice_thyroid", label="Test Patient E",
+        pronouns="she/her", course=course, mode="practice", case_key="practice_thyroid", label="Practice: Thyroid",
         cc="Fatigue, weight gain, and lipid results.",
         hpi="48-year-old female with hypothyroidism on levothyroxine 75 mcg. Tired, cold, and up 6 lb since June. Last TSH was high. Also here for a statin start discussion.",
-        lifecycle="Active", encounter_status="Checked in", care="Outpatient",
+        lifecycle="Active", encounter_status="In progress", care="Outpatient",
         family="Mother: hypothyroidism. Father: MI at 58.", surgical="C-section (2012).",
         social="Works nights in a call center. Vegetarian. No tobacco. Wine on weekends.",
         encounter_type="Office visit",
@@ -1259,7 +1255,7 @@ def _fill_priya(chart: Patient) -> None:
 def _omar(course: Course) -> Patient:
     chart = _patient(
         mrn="TR-20006", first="Omar", last="Haddad", preferred=None, dob="1964-11-02", sex="Male",
-        pronouns="he/him", course=course, mode="practice", case_key="practice_ckd", label="Test Patient F",
+        pronouns="he/him", course=course, mode="practice", case_key="practice_ckd", label="Practice: CKD and diabetes",
         cc="Diabetes and kidney-function follow-up.",
         hpi="61-year-old male with type 2 diabetes and CKD. Metformin 1000 mg BID. Occasional foamy urine. Home fasting glucose 140–180. No chest pain.",
         lifecycle="Active", encounter_status="In progress", care="Outpatient",
@@ -1300,10 +1296,10 @@ def _fill_omar(chart: Patient) -> None:
 def _keisha(course: Course) -> Patient:
     chart = _patient(
         mrn="TR-20007", first="Keisha", last="Brooks", preferred=None, dob="1995-08-09", sex="Female",
-        pronouns="she/her", course=course, mode="practice", case_key="practice_asthma", label="Test Patient G",
+        pronouns="she/her", course=course, mode="practice", case_key="practice_asthma", label="Practice: Asthma control",
         cc="Asthma flare after a dusty move, also wants to talk about anxiety meds.",
         hpi="31-year-old female with asthma. Rescue inhaler 3 nights this week. Peak flow down from personal best. Started sertraline 4 weeks ago, nausea the first week.",
-        lifecycle="Active", encounter_status="Checked in", care="Outpatient",
+        lifecycle="Active", encounter_status="In progress", care="Outpatient",
         family="Mother: asthma. Sister: GAD.", surgical="None.",
         social="Graduate student. Never smoker. Occasional vape with friends. Cat at home.",
         encounter_type="Urgent follow-up",
@@ -1337,10 +1333,10 @@ def _fill_keisha(chart: Patient) -> None:
 def _tomas(course: Course) -> Patient:
     chart = _patient(
         mrn="TR-20008", first="Tomas", last="Alvarez", preferred="Tommy", dob="1969-12-01", sex="Male",
-        pronouns="he/him", course=course, mode="practice", case_key="practice_gout", label="Test Patient H",
+        pronouns="he/him", course=course, mode="practice", case_key="practice_gout", label="Practice: Gout",
         cc="Right great-toe pain overnight. Wants to know if he can take more ibuprofen.",
         hpi="56-year-old male with recurrent gout. Red, hot first MTP, can't put a shoe on. Beer at a wedding Saturday. On HCTZ for BP.",
-        lifecycle="Active", encounter_status="Checked in", care="Outpatient",
+        lifecycle="Active", encounter_status="In progress", care="Outpatient",
         family="Father: gout.", surgical="None.",
         social="Construction supervisor. Drinks beer on weekends. Never smoker.",
         encounter_type="Acute visit",
@@ -1376,10 +1372,10 @@ def _fill_tomas(chart: Patient) -> None:
 def _nadine(course: Course) -> Patient:
     chart = _patient(
         mrn="TR-20009", first="Nadine", last="Chen", preferred=None, dob="1941-01-17", sex="Female",
-        pronouns="she/her", course=course, mode="practice", case_key="practice_geriatric", label="Test Patient I",
+        pronouns="she/her", course=course, mode="practice", case_key="practice_geriatric", label="Practice: Geriatric polypharmacy",
         cc="Confusion and burning with urination. Family brought a bag of bottles.",
         hpi="85-year-old female from assisted living with 2 days of dysuria and new confusion. Fall last month, no fracture. Daughter is unsure which pills she actually takes.",
-        lifecycle="Active", encounter_status="Checked in", care="Outpatient",
+        lifecycle="Active", encounter_status="In progress", care="Outpatient",
         family="Daughter is historian. No known CAD.", surgical="TKA right (2016). Pacemaker (2020).",
         social="Assisted living. Widowed. No tobacco or alcohol.",
         encounter_type="Geriatric visit",
@@ -1420,10 +1416,10 @@ def _fill_nadine(chart: Patient) -> None:
 def _sofia(course: Course) -> Patient:
     chart = _patient(
         mrn="TR-20021", first="Sofia", last="Ramirez", preferred=None, dob="1988-04-04", sex="Female",
-        pronouns="she/her", course=course, mode="practice", case_key="practice_shoulder", label="Test Patient J",
+        pronouns="she/her", course=course, mode="practice", case_key="practice_shoulder", label="Practice: Shoulder rehab",
         cc="Right shoulder pain reaching overhead at work.",
         hpi="38-year-old female, 8 weeks of right lateral shoulder pain after stocking shelves. Pain 5/10, worse at night. Positive painful arc. No neck pain or numbness.",
-        lifecycle="Active", encounter_status="Scheduled", care="Outpatient", program="Plan of care active",
+        lifecycle="Active", encounter_status="In progress", care="Outpatient", program="Plan of care active",
         family="Noncontributory.", surgical="None.",
         social="Grocery stocker, right-hand dominant. Yoga 1x/week.",
         encounter_type="PT visit #3",
@@ -1448,10 +1444,10 @@ def _fill_sofia(chart: Patient) -> None:
 def _deshawn(course: Course) -> Patient:
     chart = _patient(
         mrn="TR-20022", first="DeShawn", last="Carter", preferred=None, dob="1959-09-30", sex="Male",
-        pronouns="he/him", course=course, mode="practice", case_key="practice_cva", label="Test Patient K",
+        pronouns="he/him", course=course, mode="practice", case_key="practice_cva", label="Practice: Stroke rehab",
         cc="Gait and balance after left MCA stroke 10 weeks ago.",
         hpi="66-year-old male, 10 weeks post left MCA ischemic stroke. Uses a cane. Residual right hemiparesis. Goal is independent household ambulation. No new weakness.",
-        lifecycle="Active", encounter_status="Checked in", care="Outpatient", program="Plan of care active",
+        lifecycle="Active", encounter_status="In progress", care="Outpatient", program="Plan of care active",
         family="Brother: stroke at 70.", surgical="PEG removed (2026).",
         social="Retired bus driver. Lives with son. Former smoker.",
         encounter_type="Neuro PT visit #8",
@@ -1506,7 +1502,7 @@ def _carmen(course: Course, owner: User) -> Patient:
         pronouns="she/her", course=course, mode="assessment", case_key="case_inr", owner=owner,
         cc="Warfarin follow-up. Last INR was high.",
         hpi="81-year-old female on warfarin for atrial fibrillation. Recent extra leafy greens at a family dinner. No bleeding, bruising on the forearm.",
-        lifecycle="Active", encounter_status="Checked in", care="Outpatient",
+        lifecycle="Active", encounter_status="In progress", care="Outpatient",
         family="Mother: AF.", surgical="Cataract surgery (2019).", social="Lives independently. Daughter fills the pillbox.",
         encounter_type="Anticoagulation visit",
         payer="Medicare", member="1EG4-CO1-AF81", group="MED-A",
@@ -1579,7 +1575,7 @@ def _linh(course: Course, owner: User) -> Patient:
         pronouns="she/her", course=course, mode="assessment", case_key="case_lbp", owner=owner,
         cc="Low back pain for 3 weeks after lifting boxes.",
         hpi="45-year-old female with low back pain radiating to the right buttock, worse with sitting. No numbness or bowel/bladder changes.",
-        lifecycle="Active", encounter_status="Checked in", care="Outpatient",
+        lifecycle="Active", encounter_status="In progress", care="Outpatient",
         family="Noncontributory.", surgical="None.", social="Warehouse supervisor. Walks 3x/week.",
         encounter_type="PT evaluation",
         payer="Aetna", member="AE-10088", group="WH-ELP",
@@ -1617,37 +1613,6 @@ async def _more_demo(db, phar, daniel, clarissa, ana, gerardo, pharmacy, therapy
             reason="Ankle swelling on amlodipine. Please evaluate gait and edema.",
             urgency="routine",
             created_by_id=daniel.id,
-        ))
-
-    if await db.scalar(select(Patient.id).where(Patient.mrn == "TR-20003")) is None:
-        elena = _patient(
-            mrn="TR-20003", first="Elena", last="Vasquez", preferred=None, dob="1976-11-02", sex="Female",
-            pronouns="she/her", course=phar, mode="practice", case_key="practice_c", label="Test Patient C",
-            cc="Asthma follow-up. Using her rescue inhaler most days.",
-            hpi="49-year-old female with asthma since childhood. Albuterol several times a day for the past month. Wakes up short of breath twice a week. No fever.",
-            lifecycle="Active", encounter_status="Scheduled", care="Outpatient",
-            family="Brother: asthma.", surgical="None.", social="Teacher. No tobacco. Cat at home.",
-            encounter_type="Office visit",
-        )
-        elena.allergies.append(Allergy(substance="Aspirin", reaction="Wheezing", severity="moderate"))
-        elena.medications.extend([
-            Medication(name="Albuterol", dose="2 puffs", route="Inhaled", frequency="Every 4 hours as needed", indication="Asthma"),
-            Medication(name="Fluticasone", dose="110 mcg", route="Inhaled", frequency="Twice daily", indication="Asthma", adherence="Misses evening dose"),
-        ])
-        elena.problems.append(Problem(code="J45.30", description="Mild persistent asthma, uncomplicated", since="childhood"))
-        elena.labs.append(LabResult(name="Peak flow", value="310", unit="L/min", reference_range="380–450", flag="L", collected_at=date(2026, 10, 1)))
-        elena.vitals.extend([
-            Vital(label="BP", value="128/76 mmHg"), Vital(label="Pulse", value="88 bpm"),
-            Vital(label="SpO₂", value="96%"), Vital(label="Weight", value="64 kg"),
-        ])
-        db.add(elena)
-        await db.flush()
-        elena.snapshot = await _chart_snapshot(db, elena)
-        db.add(Appointment(
-            patient_id=elena.id,
-            when=datetime(2026, 10, 28, 16, 30, tzinfo=timezone.utc),
-            kind="Inhaler technique check",
-            with_whom="Pharmacy clinic",
         ))
 
     if await db.scalar(select(Patient.id).where(Patient.mrn == "TR-10021-DR")) is None:
@@ -1764,16 +1729,16 @@ async def _more_demo(db, phar, daniel, clarissa, ana, gerardo, pharmacy, therapy
 
 def _t2dm(course: Course, owner: User, mrn: str) -> Patient:
     chart = _patient(
-        mrn=mrn, first="Albert", last="Einstein", preferred=None, dob="1969-03-14", sex="Male", pronouns="he/him",
+        mrn=mrn, first="Arturo", last="Escobedo", preferred=None, dob="1969-03-14", sex="Male", pronouns="he/him",
         course=course, mode="assessment", case_key="case_t2dm", owner=owner,
         cc='Diabetes follow-up. "My sugars have been running high."',
         hpi="57-year-old male with type 2 diabetes diagnosed 10 years ago, on metformin 500 mg daily. Reports home fasting readings of 180–230 mg/dL for the past 2 months. Occasionally misses the dose. Denies hypoglycemia. Reports increased thirst.",
-        lifecycle="Active", encounter_status="Checked in", care="Outpatient",
+        lifecycle="Active", encounter_status="In progress", care="Outpatient",
         family="Mother: type 2 diabetes. Father: hypertension.", surgical="Appendectomy (1990).",
         social="Married. Never smoker. Alcohol 2 drinks/week. No drug use. Takes a daily multivitamin.",
         encounter_type="Office visit",
         payer="Blue Cross", member="BC-10057", group="FAC-ELP",
-        em_name="Elsa Einstein", em_phone="915-555-0100", em_rel="Spouse",
+        em_name="Elena Escobedo", em_phone="915-555-0100", em_rel="Spouse",
     )
     chart.insurance_notes = "Prior authorization required for empagliflozin; coverage is pending payer review."
     _fill_t2dm(chart)
@@ -1782,7 +1747,7 @@ def _t2dm(course: Course, owner: User, mrn: str) -> Patient:
 
 def _fill_t2dm(chart: Patient) -> None:
     _contacts(chart, payer="Blue Cross", member="BC-10057", group="FAC-ELP",
-              em_name="Elsa Einstein", em_phone="915-555-0100", em_rel="Spouse")
+              em_name="Elena Escobedo", em_phone="915-555-0100", em_rel="Spouse")
     _maybe_allergy(chart, "Penicillin", "Hives", "moderate")
     _maybe_med(chart, "Metformin", dose="500 mg", route="PO", frequency="Once daily", indication="Type 2 diabetes", adherence="Misses ~2 doses/week")
     _maybe_med(chart, "Multivitamin", dose="1 tablet", route="PO", frequency="Once daily", indication="Supplement")
@@ -1858,6 +1823,115 @@ def _fill_andre(chart: Patient) -> None:
     _maybe_vital(chart, "BP", "118/74")
 
 
+def _gloria(course: Course, author: User) -> Patient:
+    chart = _patient(
+        mrn="CASE-10003", first="Gloria", last="Ramos", preferred=None, dob="1961-05-23", sex="Female",
+        pronouns="she/her", course=course, mode="case", case_key="case_hypoglycemia",
+        cc="Shaky and sweaty before lunch for the past week.",
+        hpi="65-year-old woman with type 2 diabetes. Her glipizide was raised from 5 mg to 10 mg twice daily two weeks ago. Since then she has had three episodes of shakiness, sweating, and confusion before lunch, with home readings of 52 to 61 mg/dL. She has been skipping breakfast to lose weight. No loss of consciousness.",
+        lifecycle="Active", encounter_status="Scheduled", care="Outpatient", program="Pharmacy",
+        family="Mother: type 2 diabetes. Sister: hypertension.",
+        surgical="Cholecystectomy (2012).",
+        social="Retired school cafeteria manager. Lives with her husband. No tobacco or alcohol.",
+        encounter_type="Office visit",
+        payer="Medicare Part D", member="MCR-55120", group="PDP-ELP",
+        em_name="Ruben Ramos", em_phone="915-555-0143", em_rel="Spouse",
+    )
+    chart.past_medical_history = "Type 2 diabetes for 12 years. Hypertension. Stage 3a chronic kidney disease."
+    chart.created_by_id = author.id
+    _fill_gloria(chart)
+    return chart
+
+
+def _fill_gloria(chart: Patient) -> None:
+    _maybe_allergy(chart, "Penicillin", "Hives", "moderate")
+    _maybe_med(chart, "Glipizide", dose="10 mg", route="PO", frequency="Twice daily", indication="Type 2 diabetes", adherence="Takes it even when she skips breakfast")
+    _maybe_med(chart, "Metformin", dose="500 mg", route="PO", frequency="Twice daily", indication="Type 2 diabetes")
+    _maybe_med(chart, "Losartan", dose="50 mg", route="PO", frequency="Once daily", indication="Hypertension")
+    _maybe_problem(chart, "Type 2 diabetes mellitus with hypoglycemia without coma", code="E11.649", since="2014")
+    _maybe_problem(chart, "Essential hypertension", code="I10", since="2016")
+    _maybe_problem(chart, "Chronic kidney disease, stage 3a", code="N18.31", since="2023")
+    _maybe_lab(chart, "Hemoglobin A1C", date(2026, 11, 2), value="6.4", unit="%", reference_range="4.0–5.6", flag="H")
+    _maybe_lab(chart, "eGFR", date(2026, 11, 2), value="52", unit="mL/min/1.73m²", reference_range=">60", flag="L")
+    _maybe_lab(chart, "Fingerstick glucose", date(2026, 11, 30), value="58", unit="mg/dL", reference_range="70–99", flag="L")
+
+
+def _gloria_key() -> dict:
+    return {
+        "diagnoses": [
+            {
+                "rank": 1,
+                "code": "E11.649",
+                "label": "Type 2 diabetes mellitus with hypoglycemia without coma",
+                "rationale": "Repeated readings in the 50s with symptoms began after the glipizide dose was doubled.",
+            },
+            {
+                "rank": 2,
+                "code": "N18.31",
+                "label": "Chronic kidney disease, stage 3a",
+                "rationale": "Reduced kidney function raises the risk of sulfonylurea hypoglycemia.",
+            },
+        ],
+        "plan_points": [
+            "Reduce or stop glipizide and explain why.",
+            "Teach the rule of 15 for treating a low reading.",
+            "Ask her to eat breakfast on days she takes the morning dose.",
+        ],
+        "rationale": "Expected pharmacy workup for sulfonylurea hypoglycemia in an older adult with CKD.",
+    }
+
+
+# Simulation patients run through the clinic flow (waiting room, check-in, rooming).
+# Homework charts (assessment and practice) never use those visit statuses.
+SIM_DEMO = (
+    # mrn, case master, nurse email, visit status, room
+    ("SIM-1001", "CASE-10003", "daniel.reyes@miners.utep.edu", "Checked in", None),
+    ("SIM-1002", "CASE-10001", "sam.torres@miners.utep.edu", "Roomed", "Exam 2"),
+    ("SIM-1003", "CASE-10002", "luis.ortega@miners.utep.edu", "Scheduled", None),
+)
+PRE_VISIT = {"Scheduled", "Checked in", "Roomed", "Waiting"}
+
+
+async def _simulations(db, instructor: User) -> None:
+    from app.models.clinical import current_encounter
+    from app.services.charts import mirror_visit
+    from app.services.simulation import start_simulation
+
+    for mrn, case_mrn, nurse_email, status, room in SIM_DEMO:
+        if await db.scalar(select(Patient.id).where(Patient.mrn == mrn)) is not None:
+            continue
+        source = await db.scalar(select(Patient).where(Patient.mrn == case_mrn, Patient.mode == "case"))
+        nurse = await _user_by_email(db, nurse_email)
+        if source is None or nurse is None:
+            continue
+        await db.refresh(source, attribute_names=list(_CHART_TREE))
+        clone = await start_simulation(
+            db, source=source, actor=instructor, role="instructor", course_id=source.course_id,
+            nurse_id=nurse.id, pharmacist_id=None, provider_id=None, ip=None,
+        )
+        clone.mrn = mrn
+        visit = current_encounter(clone)
+        if visit is not None:
+            visit.status = status
+            visit.room = room
+            mirror_visit(clone, visit)
+        else:
+            clone.encounter_status = status
+            clone.room = room
+        await db.flush()
+
+
+async def _ensure_cases(db, phar: Course, pt: Course, author: User) -> tuple[Patient, Patient]:
+    maya = await _ensure_chart(db, "CASE-10001", lambda: _maya(phar, author))
+    andre = await _ensure_chart(db, "CASE-10002", lambda: _andre(pt, author))
+    gloria = await _ensure_chart(db, "CASE-10003", lambda: _gloria(phar, author))
+    await _ensure_answer_key(db, maya, author, _maya_key())
+    await _ensure_answer_key(db, andre, author, _andre_key())
+    await _ensure_answer_key(db, gloria, author, _gloria_key())
+    await db.flush()
+    return maya, andre
+
+
 def _patient(**kwargs) -> Patient:
     return Patient(
         mrn=kwargs["mrn"],
@@ -1908,15 +1982,15 @@ async def _mixed_names(db, phar, pt, daniel, luis, gerardo, joe, pharmacy, thera
     nursing = await db.scalar(select(Discipline).where(Discipline.code == "nursing"))
     clinic = nursing or therapy
     roster = [
-        ("peter.parker@miners.utep.edu", "Peter", "Parker", "800701001", "1001", phar, pharmacy),
-        ("wanda.maximoff@miners.utep.edu", "Wanda", "Maximoff", "800701002", "1002", phar, pharmacy),
-        ("stephen.strange@miners.utep.edu", "Stephen", "Strange", "800701003", "1003", phar, pharmacy),
-        ("scott.lang@miners.utep.edu", "Scott", "Lang", "800701004", "1004", phar, pharmacy),
+        ("mateo.flores@miners.utep.edu", "Mateo", "Flores", "800701001", "1001", phar, pharmacy),
+        ("sofia.herrera@miners.utep.edu", "Sofia", "Herrera", "800701002", "1002", phar, pharmacy),
+        ("adrian.medina@miners.utep.edu", "Adrian", "Medina", "800701003", "1003", phar, pharmacy),
+        ("noah.garcia@miners.utep.edu", "Noah", "Garcia", "800701004", "1004", phar, pharmacy),
         ("maria.gonzalez@miners.utep.edu", "Maria", "Gonzalez", "800703001", "3301", phar, pharmacy),
         ("diego.ramirez@miners.utep.edu", "Diego", "Ramirez", "800703002", "3302", phar, pharmacy),
-        ("bucky.barnes@miners.utep.edu", "Bucky", "Barnes", "800702001", "2001", pt, clinic),
-        ("jessica.jones@miners.utep.edu", "Jessica", "Jones", "800702002", "2002", pt, clinic),
-        ("matt.murdock@miners.utep.edu", "Matt", "Murdock", "800702003", "2003", pt, clinic),
+        ("carlos.mendoza@miners.utep.edu", "Carlos", "Mendoza", "800702001", "2001", pt, clinic),
+        ("emily.navarro@miners.utep.edu", "Emily", "Navarro", "800702002", "2002", pt, clinic),
+        ("jacob.salinas@miners.utep.edu", "Jacob", "Salinas", "800702003", "2003", pt, clinic),
         ("andres.morales@miners.utep.edu", "Andres", "Morales", "800704001", "4401", pt, clinic),
         ("valeria.castillo@miners.utep.edu", "Valeria", "Castillo", "800704002", "4402", pt, clinic),
     ]
@@ -1932,7 +2006,7 @@ async def _mixed_names(db, phar, pt, daniel, luis, gerardo, joe, pharmacy, thera
             mrn=mrn, first=first, last=last, dob=dob, sex=sex,
             pronouns="she/her" if sex == "Female" else "he/him",
             course=course, mode=mode, case_key=mrn.lower(),
-            label=f"Test Patient {last}" if mode == "practice" else None,
+            label=f"Practice: {problem}" if mode == "practice" else None,
             owner=owner, cc=cc, hpi=cc,
             lifecycle="Active", encounter_status=visit, care="Outpatient",
             family="Noncontributory.", surgical="None.", social="Lives in El Paso. No current tobacco.",
@@ -1954,38 +2028,38 @@ async def _mixed_names(db, phar, pt, daniel, luis, gerardo, joe, pharmacy, thera
         return row
 
     charts = {
-        "TR-M-STARK": await chart("TR-M-STARK", "Tony", "Stark", "1970-05-29", "Male", phar, "practice", None, "Checked in", "Chest tightness after he skips his evening water pill.", "Furosemide", "40 mg", "Chronic systolic heart failure", "I50.22", ("BNP", "910", "pg/mL", "<100", "H")),
-        "TR-M-POTTS": await chart("TR-M-POTTS", "Pepper", "Potts", "1972-02-12", "Female", phar, "practice", None, "Scheduled", "Blood pressure still high on two medicines.", "Lisinopril", "20 mg", "Essential hypertension", "I10"),
-        "TR-M-HOGAN": await chart("TR-M-HOGAN", "Happy", "Hogan", "1968-08-03", "Male", phar, "practice", None, "Checked out", "Morning sugars in the 160s.", "Metformin", "1000 mg", "Type 2 diabetes mellitus", "E11.9", ("Hemoglobin A1C", "7.4", "%", "4.0–5.6", "H")),
-        "TR-X-MORALES": await chart("TR-X-MORALES", "Guadalupe", "Morales", "1956-12-12", "Female", phar, "practice", None, "Checked in", "Blood pressure still high. Takes her medicine with breakfast.", "Lisinopril", "20 mg", "Essential hypertension", "I10", ("Potassium", "5.4", "mmol/L", "3.5–5.1", "H")),
-        "TR-X-HERNANDEZ": await chart("TR-X-HERNANDEZ", "Jose", "Hernandez", "1964-03-21", "Male", phar, "practice", None, "Scheduled", "Refill on metformin. Sugars better since he cut soda.", "Metformin", "1000 mg", "Type 2 diabetes mellitus", "E11.9"),
-        "TR-M-DANVERS": await chart("TR-M-DANVERS", "Carol", "Danvers", "1985-04-24", "Female", pt, "practice", None, "Checked in", "Right shoulder pain after a fall last week.", "Ibuprofen", "400 mg", "Pain in right shoulder", "M25.511", ("CRP", "18", "mg/L", "<10", "H")),
-        "TR-M-KHAN": await chart("TR-M-KHAN", "Kamala", "Khan", "2004-08-14", "Female", pt, "practice", None, "Scheduled", "Ankle sprain from basketball, two weeks ago.", "Ibuprofen", "400 mg", "Sprain of right ankle", "S93.401A"),
-        "TR-X-AGUILAR": await chart("TR-X-AGUILAR", "Beatriz", "Aguilar", "1974-08-30", "Female", pt, "practice", None, "Checked in", "Right knee pain after a fall in the kitchen.", "Acetaminophen", "500 mg", "Pain in right knee", "M25.561"),
-        "TR-M-FURY": await chart("TR-M-FURY", "Nick", "Fury", "1950-07-04", "Male", phar, "assessment", users["peter.parker@miners.utep.edu"], "In progress", "Home readings still in the 150s after a ministroke scare.", "Amlodipine", "5 mg", "Essential hypertension", "I10", ("LDL cholesterol", "128", "mg/dL", "<70", "H")),
-        "TR-M-MAY": await chart("TR-M-MAY", "May", "Parker", "1948-05-08", "Female", phar, "assessment", users["peter.parker@miners.utep.edu"], "Checked out", "Lightheaded after her blood pressure medicine was raised.", "Lisinopril", "20 mg", "Essential hypertension", "I10"),
-        "TR-M-PIETRO": await chart("TR-M-PIETRO", "Pietro", "Maximoff", "1988-02-10", "Male", phar, "assessment", users["wanda.maximoff@miners.utep.edu"], "Checked in", "Says his rescue inhaler makes his heart race.", "Albuterol", "2 puffs", "Mild intermittent asthma", "J45.20"),
-        "TR-M-VISION": await chart("TR-M-VISION", "Vision", "Shade", "1985-05-02", "Male", phar, "assessment", users["wanda.maximoff@miners.utep.edu"], "Checked in", "Ankle swelling on his calcium channel blocker.", "Amlodipine", "10 mg", "Essential hypertension", "I10"),
-        "TR-M-WONG": await chart("TR-M-WONG", "Wong", "Kamar-Taj", "1966-01-09", "Male", phar, "assessment", users["stephen.strange@miners.utep.edu"], "Scheduled", "Heartburn most nights. Takes calcium at bedtime.", "Omeprazole", "20 mg", "Gastro-esophageal reflux disease", "K21.9"),
-        "TR-M-PALMER": await chart("TR-M-PALMER", "Christine", "Palmer", "1979-07-19", "Female", phar, "assessment", users["stephen.strange@miners.utep.edu"], "Checked out", "Bruising on warfarin. Missed two doses last week.", "Warfarin", "5 mg", "Atrial fibrillation", "I48.91"),
-        "TR-M-LEWIS": await chart("TR-M-LEWIS", "Darcy", "Lewis", "1990-03-12", "Female", phar, "assessment", users["scott.lang@miners.utep.edu"], "In progress", "Morning sugars in the 180s on metformin alone.", "Metformin", "500 mg", "Type 2 diabetes mellitus", "E11.9"),
-        "TR-M-SELVIG": await chart("TR-M-SELVIG", "Erik", "Selvig", "1955-11-02", "Male", phar, "assessment", users["scott.lang@miners.utep.edu"], "Checked out", "Calf cramps on his water pill.", "Hydrochlorothiazide", "25 mg", "Essential hypertension", "I10"),
-        "TR-M-HOPE": await chart("TR-M-HOPE", "Hope", "van Dyne", "1980-09-16", "Female", phar, "assessment", users["scott.lang@miners.utep.edu"], "Checked out", "Still tired in the afternoons. Takes her thyroid pill with coffee.", "Levothyroxine", "75 mcg", "Hypothyroidism", "E03.9", ("TSH", "6.2", "mIU/L", "0.4–4.0", "H")),
+        "TR-X-PADILLA": await chart("TR-X-PADILLA", "Ricardo", "Padilla", "1970-05-29", "Male", phar, "practice", None, "In progress", "Chest tightness after he skips his evening water pill.", "Furosemide", "40 mg", "Chronic systolic heart failure", "I50.22", ("BNP", "910", "pg/mL", "<100", "H")),
+        "TR-X-LUNA": await chart("TR-X-LUNA", "Patricia", "Luna", "1972-02-12", "Female", phar, "practice", None, "In progress", "Blood pressure still high on two medicines.", "Lisinopril", "20 mg", "Essential hypertension", "I10"),
+        "TR-X-RIVERA": await chart("TR-X-RIVERA", "Manuel", "Rivera", "1968-08-03", "Male", phar, "practice", None, "Checked out", "Morning sugars in the 160s.", "Metformin", "1000 mg", "Type 2 diabetes mellitus", "E11.9", ("Hemoglobin A1C", "7.4", "%", "4.0–5.6", "H")),
+        "TR-X-MORALES": await chart("TR-X-MORALES", "Guadalupe", "Morales", "1956-12-12", "Female", phar, "practice", None, "In progress", "Blood pressure still high. Takes her medicine with breakfast.", "Lisinopril", "20 mg", "Essential hypertension", "I10", ("Potassium", "5.4", "mmol/L", "3.5–5.1", "H")),
+        "TR-X-HERNANDEZ": await chart("TR-X-HERNANDEZ", "Jose", "Hernandez", "1964-03-21", "Male", phar, "practice", None, "In progress", "Refill on metformin. Sugars better since he cut soda.", "Metformin", "1000 mg", "Type 2 diabetes mellitus", "E11.9"),
+        "TR-X-FUENTES": await chart("TR-X-FUENTES", "Andrea", "Fuentes", "1985-04-24", "Female", pt, "practice", None, "In progress", "Right shoulder pain after a fall last week.", "Ibuprofen", "400 mg", "Pain in right shoulder", "M25.511", ("CRP", "18", "mg/L", "<10", "H")),
+        "TR-X-PATEL": await chart("TR-X-PATEL", "Anika", "Patel", "2004-08-14", "Female", pt, "practice", None, "In progress", "Ankle sprain from basketball, two weeks ago.", "Ibuprofen", "400 mg", "Sprain of right ankle", "S93.401A"),
+        "TR-X-AGUILAR": await chart("TR-X-AGUILAR", "Beatriz", "Aguilar", "1974-08-30", "Female", pt, "practice", None, "In progress", "Right knee pain after a fall in the kitchen.", "Acetaminophen", "500 mg", "Pain in right knee", "M25.561"),
+        "TR-X-WALKER": await chart("TR-X-WALKER", "Raymond", "Walker", "1950-07-04", "Male", phar, "assessment", users["mateo.flores@miners.utep.edu"], "In progress", "Home readings still in the 150s after a ministroke scare.", "Amlodipine", "5 mg", "Essential hypertension", "I10", ("LDL cholesterol", "128", "mg/dL", "<70", "H")),
+        "TR-X-BAKER": await chart("TR-X-BAKER", "Dorothy", "Baker", "1948-05-08", "Female", phar, "assessment", users["mateo.flores@miners.utep.edu"], "Checked out", "Lightheaded after her blood pressure medicine was raised.", "Lisinopril", "20 mg", "Essential hypertension", "I10"),
+        "TR-X-ROMERO": await chart("TR-X-ROMERO", "Gabriel", "Romero", "1988-02-10", "Male", phar, "assessment", users["sofia.herrera@miners.utep.edu"], "In progress", "Says his rescue inhaler makes his heart race.", "Albuterol", "2 puffs", "Mild intermittent asthma", "J45.20"),
+        "TR-X-KIM": await chart("TR-X-KIM", "Steven", "Kim", "1985-05-02", "Male", phar, "assessment", users["sofia.herrera@miners.utep.edu"], "In progress", "Ankle swelling on his calcium channel blocker.", "Amlodipine", "10 mg", "Essential hypertension", "I10"),
+        "TR-X-TRAN": await chart("TR-X-TRAN", "Minh", "Tran", "1966-01-09", "Male", phar, "assessment", users["adrian.medina@miners.utep.edu"], "In progress", "Heartburn most nights. Takes calcium at bedtime.", "Omeprazole", "20 mg", "Gastro-esophageal reflux disease", "K21.9"),
+        "TR-X-MILLER": await chart("TR-X-MILLER", "Susan", "Miller", "1979-07-19", "Female", phar, "assessment", users["adrian.medina@miners.utep.edu"], "Checked out", "Bruising on warfarin. Missed two doses last week.", "Warfarin", "5 mg", "Atrial fibrillation", "I48.91"),
+        "TR-X-ACOSTA": await chart("TR-X-ACOSTA", "Brenda", "Acosta", "1990-03-12", "Female", phar, "assessment", users["noah.garcia@miners.utep.edu"], "In progress", "Morning sugars in the 180s on metformin alone.", "Metformin", "500 mg", "Type 2 diabetes mellitus", "E11.9"),
+        "TR-X-JOHANSEN": await chart("TR-X-JOHANSEN", "Erik", "Johansen", "1955-11-02", "Male", phar, "assessment", users["noah.garcia@miners.utep.edu"], "Checked out", "Calf cramps on his water pill.", "Hydrochlorothiazide", "25 mg", "Essential hypertension", "I10"),
+        "TR-X-DIAZ": await chart("TR-X-DIAZ", "Laura", "Diaz", "1980-09-16", "Female", phar, "assessment", users["noah.garcia@miners.utep.edu"], "Checked out", "Still tired in the afternoons. Takes her thyroid pill with coffee.", "Levothyroxine", "75 mcg", "Hypothyroidism", "E03.9", ("TSH", "6.2", "mIU/L", "0.4–4.0", "H")),
         "TR-X-SALAZAR": await chart("TR-X-SALAZAR", "Roberto", "Salazar", "1952-09-03", "Male", phar, "assessment", users["maria.gonzalez@miners.utep.edu"], "In progress", "Chest tightness when he walks to the store.", "Furosemide", "20 mg", "Chronic systolic heart failure", "I50.22", ("BNP", "640", "pg/mL", "<100", "H")),
         "TR-X-VEGA": await chart("TR-X-VEGA", "Leticia", "Vega", "1959-02-14", "Female", phar, "assessment", users["maria.gonzalez@miners.utep.edu"], "Checked out", "Swelling in both ankles since the calcium channel blocker.", "Amlodipine", "10 mg", "Essential hypertension", "I10"),
-        "TR-X-CRUZ": await chart("TR-X-CRUZ", "Isabel", "Cruz", "1988-06-19", "Female", phar, "assessment", users["diego.ramirez@miners.utep.edu"], "Checked in", "Migraines most weeks. Uses the rescue medicine often.", "Sumatriptan", "50 mg", "Migraine, unspecified", "G43.909"),
+        "TR-X-CRUZ": await chart("TR-X-CRUZ", "Isabel", "Cruz", "1988-06-19", "Female", phar, "assessment", users["diego.ramirez@miners.utep.edu"], "In progress", "Migraines most weeks. Uses the rescue medicine often.", "Sumatriptan", "50 mg", "Migraine, unspecified", "G43.909"),
         "TR-X-DELGADO": await chart("TR-X-DELGADO", "Fernando", "Delgado", "1970-11-07", "Male", phar, "assessment", users["diego.ramirez@miners.utep.edu"], "Checked out", "Muscle aches after the statin was increased.", "Atorvastatin", "40 mg", "Hyperlipidemia", "E78.5"),
-        "TR-M-WILSON": await chart("TR-M-WILSON", "Sam", "Wilson", "1978-09-23", "Male", pt, "assessment", users["bucky.barnes@miners.utep.edu"], "Checked in", "Left shoulder pain after a weekend of painting.", "Ibuprofen", "400 mg", "Pain in left shoulder", "M25.512"),
-        "TR-M-BISHOP": await chart("TR-M-BISHOP", "Kate", "Bishop", "1996-01-29", "Female", pt, "assessment", users["bucky.barnes@miners.utep.edu"], "In progress", "Right knee stiffness after ACL repair.", "Ibuprofen", "400 mg", "Status post right ACL reconstruction", "M23.91"),
-        "TR-M-KNIGHT": await chart("TR-M-KNIGHT", "Misty", "Knight", "1982-06-06", "Female", pt, "assessment", users["jessica.jones@miners.utep.edu"], "In progress", "Right wrist stiffness after a fall.", "Acetaminophen", "500 mg", "Pain in right wrist", "M25.531"),
-        "TR-M-WING": await chart("TR-M-WING", "Colleen", "Wing", "1986-01-15", "Female", pt, "assessment", users["jessica.jones@miners.utep.edu"], "Checked out", "Low back pain after a long drive.", "Naproxen", "220 mg", "Low back pain", "M54.50"),
-        "TR-M-PAGE": await chart("TR-M-PAGE", "Karen", "Page", "1987-04-18", "Female", pt, "assessment", users["matt.murdock@miners.utep.edu"], "Checked in", "Neck pain that started at her desk.", "Ibuprofen", "400 mg", "Cervicalgia", "M54.2"),
-        "TR-M-NELSON": await chart("TR-M-NELSON", "Foggy", "Nelson", "1986-10-03", "Male", pt, "assessment", users["matt.murdock@miners.utep.edu"], "Checked out", "Ankle still swollen two weeks after a sprain.", "Ibuprofen", "400 mg", "Sprain of right ankle", "S93.401A"),
-        "TR-X-GALLEGOS": await chart("TR-X-GALLEGOS", "Hector", "Gallegos", "1983-04-02", "Male", pt, "assessment", users["andres.morales@miners.utep.edu"], "Checked in", "Low back pain after a warehouse shift.", "Naproxen", "220 mg", "Low back pain", "M54.50"),
+        "TR-X-JACKSON": await chart("TR-X-JACKSON", "Terrence", "Jackson", "1978-09-23", "Male", pt, "assessment", users["carlos.mendoza@miners.utep.edu"], "In progress", "Left shoulder pain after a weekend of painting.", "Ibuprofen", "400 mg", "Pain in left shoulder", "M25.512"),
+        "TR-X-COLLINS": await chart("TR-X-COLLINS", "Megan", "Collins", "1996-01-29", "Female", pt, "assessment", users["carlos.mendoza@miners.utep.edu"], "In progress", "Right knee stiffness after ACL repair.", "Ibuprofen", "400 mg", "Status post right ACL reconstruction", "M23.91"),
+        "TR-X-WRIGHT": await chart("TR-X-WRIGHT", "Angela", "Wright", "1982-06-06", "Female", pt, "assessment", users["emily.navarro@miners.utep.edu"], "In progress", "Right wrist stiffness after a fall.", "Acetaminophen", "500 mg", "Pain in right wrist", "M25.531"),
+        "TR-X-LIU": await chart("TR-X-LIU", "Grace", "Liu", "1986-01-15", "Female", pt, "assessment", users["emily.navarro@miners.utep.edu"], "Checked out", "Low back pain after a long drive.", "Naproxen", "220 mg", "Low back pain", "M54.50"),
+        "TR-X-PRICE": await chart("TR-X-PRICE", "Karen", "Price", "1987-04-18", "Female", pt, "assessment", users["jacob.salinas@miners.utep.edu"], "In progress", "Neck pain that started at her desk.", "Ibuprofen", "400 mg", "Cervicalgia", "M54.2"),
+        "TR-X-NELSON": await chart("TR-X-NELSON", "Frank", "Nelson", "1986-10-03", "Male", pt, "assessment", users["jacob.salinas@miners.utep.edu"], "Checked out", "Ankle still swollen two weeks after a sprain.", "Ibuprofen", "400 mg", "Sprain of right ankle", "S93.401A"),
+        "TR-X-GALLEGOS": await chart("TR-X-GALLEGOS", "Hector", "Gallegos", "1983-04-02", "Male", pt, "assessment", users["andres.morales@miners.utep.edu"], "In progress", "Low back pain after a warehouse shift.", "Naproxen", "220 mg", "Low back pain", "M54.50"),
         "TR-X-IBARRA": await chart("TR-X-IBARRA", "Yolanda", "Ibarra", "1961-01-28", "Female", pt, "assessment", users["andres.morales@miners.utep.edu"], "Checked out", "Shoulder stiffness. Hard to reach the top shelf.", "Ibuprofen", "400 mg", "Pain in right shoulder", "M25.511"),
         "TR-X-ORTIZ": await chart("TR-X-ORTIZ", "Camila", "Ortiz", "1995-07-11", "Female", pt, "assessment", users["valeria.castillo@miners.utep.edu"], "In progress", "Ankle sprain from a soccer game last week.", "Ibuprofen", "400 mg", "Sprain of right ankle", "S93.401A"),
         "TR-X-SOTO": await chart("TR-X-SOTO", "Rafael", "Soto", "1967-05-16", "Male", pt, "assessment", users["valeria.castillo@miners.utep.edu"], "Checked out", "Neck pain from driving a delivery route.", "Acetaminophen", "500 mg", "Cervicalgia", "M54.2"),
-        "TR-M-CHAVEZ": await chart("TR-M-CHAVEZ", "America", "Chavez", "2001-06-01", "Female", pt, "assessment", luis, "Checked in", "Low back pain after a lifting shift.", "Naproxen", "220 mg", "Low back pain", "M54.50"),
+        "TR-X-CHAVEZ": await chart("TR-X-CHAVEZ", "Alejandra", "Chavez", "2001-06-01", "Female", pt, "assessment", luis, "In progress", "Low back pain after a lifting shift.", "Naproxen", "220 mg", "Low back pain", "M54.50"),
     }
 
     pharm_pending = {"reason": "Follow-up from last week.", "recommendations": "Review the dose and what to watch for."}
@@ -1993,30 +2067,30 @@ async def _mixed_names(db, phar, pt, daniel, luis, gerardo, joe, pharmacy, thera
     pt_pending = {"subjective": "Pain with the activity that brought them in.", "measures": "Motion limited.", "plan": "Practice the movement. Recheck next visit."}
     pt_back = {"subjective": "Still limited.", "plan": "Keep going."}
     notes = [
-        ("TR-M-FURY", "peter.parker@miners.utep.edu", "pending_review", gerardo, pharm_pending, None),
-        ("TR-M-MAY", "peter.parker@miners.utep.edu", "returned", gerardo, pharm_back, "Name the dose you want her back on."),
-        ("TR-M-PIETRO", "wanda.maximoff@miners.utep.edu", "pending_review", gerardo, pharm_pending, None),
-        ("TR-M-VISION", "wanda.maximoff@miners.utep.edu", "returned", joe, pharm_back, "Offer the replacement medicine, not only a stop."),
-        ("TR-M-WONG", "stephen.strange@miners.utep.edu", "pending_review", joe, pharm_pending, None),
-        ("TR-M-PALMER", "stephen.strange@miners.utep.edu", "returned", gerardo, pharm_back, "Say what the next INR should be."),
-        ("TR-M-LEWIS", "scott.lang@miners.utep.edu", "pending_review", gerardo, pharm_pending, None),
-        ("TR-M-SELVIG", "scott.lang@miners.utep.edu", "returned", gerardo, pharm_back, "Check the potassium before you stop the water pill."),
-        ("TR-M-HOPE", "scott.lang@miners.utep.edu", "cosigned", joe, pharm_pending, None),
+        ("TR-X-WALKER", "mateo.flores@miners.utep.edu", "pending_review", gerardo, pharm_pending, None),
+        ("TR-X-BAKER", "mateo.flores@miners.utep.edu", "returned", gerardo, pharm_back, "Name the dose you want her back on."),
+        ("TR-X-ROMERO", "sofia.herrera@miners.utep.edu", "pending_review", gerardo, pharm_pending, None),
+        ("TR-X-KIM", "sofia.herrera@miners.utep.edu", "returned", joe, pharm_back, "Offer the replacement medicine, not only a stop."),
+        ("TR-X-TRAN", "adrian.medina@miners.utep.edu", "pending_review", joe, pharm_pending, None),
+        ("TR-X-MILLER", "adrian.medina@miners.utep.edu", "returned", gerardo, pharm_back, "Say what the next INR should be."),
+        ("TR-X-ACOSTA", "noah.garcia@miners.utep.edu", "pending_review", gerardo, pharm_pending, None),
+        ("TR-X-JOHANSEN", "noah.garcia@miners.utep.edu", "returned", gerardo, pharm_back, "Check the potassium before you stop the water pill."),
+        ("TR-X-DIAZ", "noah.garcia@miners.utep.edu", "cosigned", joe, pharm_pending, None),
         ("TR-X-SALAZAR", "maria.gonzalez@miners.utep.edu", "pending_review", gerardo, pharm_pending, None),
         ("TR-X-VEGA", "maria.gonzalez@miners.utep.edu", "returned", gerardo, pharm_back, "Name the medicine you would use instead."),
         ("TR-X-CRUZ", "diego.ramirez@miners.utep.edu", "pending_review", gerardo, pharm_pending, None),
         ("TR-X-DELGADO", "diego.ramirez@miners.utep.edu", "returned", gerardo, pharm_back, "Name a dose he could try before you stop the statin."),
-        ("TR-M-WILSON", "bucky.barnes@miners.utep.edu", "pending_review", gerardo, pt_pending, None),
-        ("TR-M-BISHOP", "bucky.barnes@miners.utep.edu", "returned", gerardo, pt_back, "Add the flexion you want by next week, and one exercise with sets and reps."),
-        ("TR-M-KNIGHT", "jessica.jones@miners.utep.edu", "pending_review", gerardo, pt_pending, None),
-        ("TR-M-WING", "jessica.jones@miners.utep.edu", "returned", gerardo, pt_back, "Add today's pain score and one exercise with sets and reps."),
-        ("TR-M-PAGE", "matt.murdock@miners.utep.edu", "pending_review", gerardo, pt_pending, None),
-        ("TR-M-NELSON", "matt.murdock@miners.utep.edu", "returned", gerardo, pt_back, "Add a swelling measure and the next visit goal."),
+        ("TR-X-JACKSON", "carlos.mendoza@miners.utep.edu", "pending_review", gerardo, pt_pending, None),
+        ("TR-X-COLLINS", "carlos.mendoza@miners.utep.edu", "returned", gerardo, pt_back, "Add the flexion you want by next week, and one exercise with sets and reps."),
+        ("TR-X-WRIGHT", "emily.navarro@miners.utep.edu", "pending_review", gerardo, pt_pending, None),
+        ("TR-X-LIU", "emily.navarro@miners.utep.edu", "returned", gerardo, pt_back, "Add today's pain score and one exercise with sets and reps."),
+        ("TR-X-PRICE", "jacob.salinas@miners.utep.edu", "pending_review", gerardo, pt_pending, None),
+        ("TR-X-NELSON", "jacob.salinas@miners.utep.edu", "returned", gerardo, pt_back, "Add a swelling measure and the next visit goal."),
         ("TR-X-GALLEGOS", "andres.morales@miners.utep.edu", "pending_review", gerardo, pt_pending, None),
         ("TR-X-IBARRA", "andres.morales@miners.utep.edu", "returned", gerardo, pt_back, "Add the range you measured and one exercise with sets and reps."),
         ("TR-X-ORTIZ", "valeria.castillo@miners.utep.edu", "pending_review", gerardo, pt_pending, None),
         ("TR-X-SOTO", "valeria.castillo@miners.utep.edu", "returned", gerardo, pt_back, "Add today's rotation and a goal for the next visit."),
-        ("TR-M-CHAVEZ", "luis", "pending_review", gerardo, pt_pending, None),
+        ("TR-X-CHAVEZ", "luis", "pending_review", gerardo, pt_pending, None),
     ]
     for index, (mrn, author_key, status, reviewer, content, comment) in enumerate(notes):
         author = luis if author_key == "luis" else users[author_key]
@@ -2035,13 +2109,13 @@ async def _mixed_names(db, phar, pt, daniel, luis, gerardo, joe, pharmacy, thera
         if comment:
             await _ensure_comment(db, note, reviewer, "returned", comment)
 
-    await _ensure_appointment(db, charts["TR-M-STARK"].id, datetime(2026, 10, 9, 15, tzinfo=timezone.utc), "Heart failure check", "Pharmacy clinic")
+    await _ensure_appointment(db, charts["TR-X-PADILLA"].id, datetime(2026, 10, 9, 15, tzinfo=timezone.utc), "Heart failure check", "Pharmacy clinic")
     await _ensure_appointment(db, charts["TR-X-MORALES"].id, datetime(2026, 10, 12, 15, tzinfo=timezone.utc), "Blood pressure follow-up", "Pharmacy clinic")
     await _ensure_appointment(db, charts["TR-X-AGUILAR"].id, datetime(2026, 10, 15, 16, tzinfo=timezone.utc), "Knee evaluation", "Physical Therapy")
-    await _ensure_audit(db, daniel.id, "chart.view", "patient", charts["TR-M-STARK"].id, phar.id, datetime(2026, 10, 5, 14, 10, tzinfo=timezone.utc))
+    await _ensure_audit(db, daniel.id, "chart.view", "patient", charts["TR-X-PADILLA"].id, phar.id, datetime(2026, 10, 5, 14, 10, tzinfo=timezone.utc))
     await _ensure_audit(db, users["maria.gonzalez@miners.utep.edu"].id, "note.sign_submit", "note", charts["TR-X-SALAZAR"].id, phar.id, datetime(2026, 10, 2, 15, 20, tzinfo=timezone.utc))
     await _ensure_audit(db, users["andres.morales@miners.utep.edu"].id, "chart.view", "patient", charts["TR-X-GALLEGOS"].id, pt.id, datetime(2026, 10, 4, 11, 5, tzinfo=timezone.utc))
-    await _deactivate_demo(db, users["scott.lang@miners.utep.edu"], phar, role, gerardo)
+    await _deactivate_demo(db, users["noah.garcia@miners.utep.edu"], phar, role, gerardo)
 
 
 async def _deactivate_demo(db, student: User, course: Course, role: Role, actor: User) -> None:
@@ -2077,30 +2151,34 @@ async def ensure_live_demo() -> None:
         ana = await _user_by_email(db, "ana.rios@miners.utep.edu")
         clarissa = await _user_by_email(db, "clarissa.dominguez@miners.utep.edu")
         luis = await _user_by_email(db, "luis.ortega@miners.utep.edu")
-        scott = await _user_by_email(db, "scott.lang@miners.utep.edu")
+        noah = await _user_by_email(db, "noah.garcia@miners.utep.edu")
         student = await db.scalar(select(Role).where(Role.code == "student"))
-        if not all([phar, pt, pharmacy, therapy, gerardo, ana, clarissa, luis, scott, student]):
+        if not all([phar, pt, pharmacy, therapy, gerardo, ana, clarissa, luis, noah, student]):
             print("Live demo skipped: demo courses or accounts are not on this database.")
             return
         already = await db.scalar(select(Patient.id).where(Patient.mrn == "CASE-10001"))
-        maya = await _ensure_chart(db, "CASE-10001", lambda: _maya(phar, gerardo))
-        andre = await _ensure_chart(db, "CASE-10002", lambda: _andre(pt, gerardo))
-        await _ensure_answer_key(db, maya, gerardo, _maya_key())
-        await _ensure_answer_key(db, andre, gerardo, _andre_key())
-        await db.flush()
+        maya, andre = await _ensure_cases(db, phar, pt, gerardo)
         await _demo_case_work(db, maya, andre, ana, clarissa, luis, gerardo, pharmacy, therapy)
+        await _simulations(db, gerardo)
         if already is None:
-            await _deactivate_demo(db, scott, phar, student, gerardo)
+            await _deactivate_demo(db, noah, phar, student, gerardo)
         await db.commit()
     print("Live demo cases are in place.")
 
 
 async def _repair_demo(db) -> None:
     charts = (
-        await db.scalars(select(Patient).options(selectinload(Patient.allergies), selectinload(Patient.vitals)))
+        await db.scalars(select(Patient).options(
+            selectinload(Patient.allergies), selectinload(Patient.vitals), selectinload(Patient.encounters),
+        ))
     ).all()
     for chart in charts:
-        if chart.encounter_status == "Waiting":
+        if chart.mode in {"assessment", "practice"} and chart.encounter_status in PRE_VISIT:
+            chart.encounter_status = "In progress"
+            for visit in chart.encounters:
+                if visit.closed_at is None and visit.status in PRE_VISIT:
+                    visit.status = "In progress"
+        elif chart.encounter_status == "Waiting":
             chart.encounter_status = "Checked in"
         for allergy in chart.allergies:
             wanted = _allergy_category(allergy.substance)
@@ -2118,9 +2196,39 @@ async def _repair_demo(db) -> None:
             course.grading_guide = _guide_for(course.rubric_file_name)
 
 
+# Reference data that a reset keeps. Everything else (people, courses, charts, notes,
+# audit history, sign-in tokens) is removed so the seed can rebuild a clean demo.
+KEEP_ON_RESET = frozenset({"alembic_version", "permissions", "roles", "role_permissions", "disciplines", "sim_lab_rooms"})
+
+
+async def _reset_tables(db) -> list[str]:
+    rows = await db.execute(text("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename"))
+    return [name for (name,) in rows.all() if name not in KEEP_ON_RESET]
+
+
+async def reset_counts(db) -> dict[str, int]:
+    """Rows a reset would delete, per table."""
+    counts = {}
+    for name in await _reset_tables(db):
+        counts[name] = int(await db.scalar(text(f'SELECT count(*) FROM "{name}"')) or 0)
+    return counts
+
+
+async def reset_demo_data(db) -> None:
+    """Delete every person, course, chart and log row, keeping reference data and the sim lab rooms."""
+    tables = await _reset_tables(db)
+    if tables:
+        await db.execute(text("TRUNCATE " + ", ".join(f'"{name}"' for name in tables) + " CASCADE"))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Seed EHR reference data")
     parser.add_argument("--admin-email", help="Create an extra admin account with this email")
+    parser.add_argument(
+        "--reset", action="store_true",
+        help="Delete all people, courses, charts, notes and logs first, then seed a clean demo. Cannot be undone.",
+    )
+    parser.add_argument("--yes", action="store_true", help="Skip the confirmation prompt for --reset")
     args = parser.parse_args()
     password = None
     if args.admin_email:
@@ -2129,7 +2237,23 @@ def main() -> None:
             raise SystemExit("Password too short.")
         if password != getpass.getpass("Confirm password: "):
             raise SystemExit("Passwords don't match.")
+    if args.reset and _demo_password() is None:
+        raise SystemExit("Set SEED_DEMO_PASSWORD before --reset, or the demo accounts can't be recreated.")
+
     async def _run() -> None:
+        if args.reset:
+            async with AsyncSessionLocal() as db:
+                counts = await reset_counts(db)
+                print("A reset deletes these rows (reference data and sim lab rooms are kept):")
+                for name, count in counts.items():
+                    if count:
+                        print(f"  {name}: {count}")
+                if not args.yes and input("Type RESET to continue: ").strip() != "RESET":
+                    await engine.dispose()
+                    raise SystemExit("Reset cancelled. Nothing was deleted.")
+                await reset_demo_data(db)
+                await db.commit()
+            print("Demo data cleared.")
         await seed(args.admin_email, password)
         await engine.dispose()
 
