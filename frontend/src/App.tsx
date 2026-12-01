@@ -1,40 +1,49 @@
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { DisplayPrefsProvider } from "./theme/DisplayPrefsProvider";
 import { AuthProvider } from "./features/auth/AuthContext";
 import { useAuth } from "./features/auth/useSession";
 import RequireAuth from "./features/auth/RequireAuth";
 import LoginPage from "./features/auth/LoginPage";
-import ChangePasswordPage from "./features/auth/ChangePasswordPage";
-import SelectCoursePage from "./features/auth/SelectCoursePage";
 import AppShell from "./components/AppShell";
-import PatientListPage from "./features/patients/PatientListPage";
-import PatientChartPage from "./features/patients/PatientChartPage";
-import PatientPortalPage from "./features/portal/PatientPortalPage";
-import PatientSignupPage from "./features/portal/PatientSignupPage";
-import NoteEditorPage from "./features/encounters/NoteEditorPage";
-import ReviewQueuePage from "./features/encounters/ReviewQueuePage";
-import NoteReviewPage from "./features/encounters/NoteReviewPage";
-import CaseListPage from "./features/cases/CaseListPage";
-import CaseEditorPage from "./features/cases/CaseEditorPage";
-import RosterImportPage from "./features/admin/RosterImportPage";
-import AuditLogPage from "./features/admin/AuditLogPage";
-import CourseAdminPage from "./features/admin/CourseAdminPage";
-import AdminHomePage from "./features/admin/AdminHomePage";
-import AdminPeoplePage from "./features/admin/AdminPeoplePage";
-import ReportsPage from "./features/admin/ReportsPage";
-import DashboardPage from "./features/dashboard/DashboardPage";
-import AboutPage from "./features/about/AboutPage";
-import NotFoundPage from "./pages/NotFoundPage";
-import LabCheckinPage from "./features/simLab/LabCheckinPage";
-import SimulationPage from "./features/simulation/SimulationPage";
-import MyGradesPage from "./features/grades/MyGradesPage";
-import SimulationVisitPage from "./features/simulationVisit/SimulationVisitPage";
-import TeachingPage from "./features/teaching/TeachingPage";
 import { homePathFor } from "./utils/permissions";
+import RouteFallback from "./components/RouteFallback";
+import { preloadAfterSignIn } from "./components/preloadRoutes";
+
+// Each screen loads on first visit, so sign-in does not wait for the whole app.
+const ChangePasswordPage = lazy(() => import("./features/auth/ChangePasswordPage"));
+const SelectCoursePage = lazy(() => import("./features/auth/SelectCoursePage"));
+const PatientListPage = lazy(() => import("./features/patients/PatientListPage"));
+const PatientChartPage = lazy(() => import("./features/patients/PatientChartPage"));
+const PatientPortalPage = lazy(() => import("./features/portal/PatientPortalPage"));
+const PatientSignupPage = lazy(() => import("./features/portal/PatientSignupPage"));
+const NoteEditorPage = lazy(() => import("./features/encounters/NoteEditorPage"));
+const ReviewQueuePage = lazy(() => import("./features/encounters/ReviewQueuePage"));
+const NoteReviewPage = lazy(() => import("./features/encounters/NoteReviewPage"));
+const CaseListPage = lazy(() => import("./features/cases/CaseListPage"));
+const CaseEditorPage = lazy(() => import("./features/cases/CaseEditorPage"));
+const RosterImportPage = lazy(() => import("./features/admin/RosterImportPage"));
+const AuditLogPage = lazy(() => import("./features/admin/AuditLogPage"));
+const CourseAdminPage = lazy(() => import("./features/admin/CourseAdminPage"));
+const AdminHomePage = lazy(() => import("./features/admin/AdminHomePage"));
+const AdminPeoplePage = lazy(() => import("./features/admin/AdminPeoplePage"));
+const ReportsPage = lazy(() => import("./features/admin/ReportsPage"));
+const DashboardPage = lazy(() => import("./features/dashboard/DashboardPage"));
+const AboutPage = lazy(() => import("./features/about/AboutPage"));
+const NotFoundPage = lazy(() => import("./pages/NotFoundPage"));
+const LabCheckinPage = lazy(() => import("./features/simLab/LabCheckinPage"));
+const SimulationPage = lazy(() => import("./features/simulation/SimulationPage"));
+const MyGradesPage = lazy(() => import("./features/grades/MyGradesPage"));
+const GradeDetailPage = lazy(() => import("./features/grades/GradeDetailPage"));
+const SimulationVisitPage = lazy(() => import("./features/simulationVisit/SimulationVisitPage"));
+const TeachingPage = lazy(() => import("./features/teaching/TeachingPage"));
 
 function LoginRoute() {
   const { session } = useAuth();
-  if (!session) return <LoginPage />;
+  if (!session) {
+    preloadAfterSignIn();
+    return <LoginPage />;
+  }
   if (session.mustChangePassword) return <Navigate to="/change-password" replace />;
   if (session.activeRole === "patient") return <Navigate to="/portal" replace />;
   if (session.activeRole !== "student" && session.activeRole !== "instructor" && session.activeRole !== "admin") {
@@ -50,6 +59,7 @@ export default function App() {
     <DisplayPrefsProvider>
       <AuthProvider>
         <BrowserRouter>
+          <Suspense fallback={<RouteFallback />}>
           <Routes>
             <Route path="/" element={<LoginRoute />} />
             <Route path="/portal/signup" element={<PatientSignupPage />} />
@@ -96,6 +106,7 @@ export default function App() {
                     <Route path="/simulations/:patientId/notes/:noteId" element={<NoteEditorPage />} />
                     <Route path="/my-activity" element={<AuditLogPage />} />
                     <Route path="/grades" element={<MyGradesPage />} />
+                    <Route path="/grades/:patientId" element={<GradeDetailPage />} />
                   </Route>
 
                   <Route element={<RequireAuth roles={["instructor"]} />}>
@@ -123,6 +134,7 @@ export default function App() {
               </Route>
             </Route>
           </Routes>
+          </Suspense>
         </BrowserRouter>
       </AuthProvider>
     </DisplayPrefsProvider>

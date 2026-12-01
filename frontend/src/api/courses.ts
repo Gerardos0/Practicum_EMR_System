@@ -1,11 +1,44 @@
 import type { ActivityRow, AtRiskReport, Course, CourseStatus, User } from "../types";
-import { ApiError, downloadFile, request } from "./client";
+import { ApiError, downloadFile, readSession, request } from "./client";
 
-export async function listCoursesForUser(): Promise<Course[]> {
-  return request<Course[]>("/courses");
+// The course list barely changes during a session but is read by the header, the
+// side nav and several pages. Keep it for a minute per user, and drop it whenever
+// a course is changed from this browser.
+const COURSE_TTL_MS = 60_000;
+type CourseCache = { userId: string; at: number; courses: Promise<Course[]>; value?: Course[] };
+let courseCache: CourseCache | null = null;
+
+function currentUserId(): string {
+  return readSession()?.user.id ?? "";
+}
+
+export function clearCourseCache() {
+  courseCache = null;
+}
+
+/** The cached course list for the signed-in user, if one is already loaded. */
+export function peekCourses(): Course[] | undefined {
+  const userId = currentUserId();
+  return courseCache && courseCache.userId === userId ? courseCache.value : undefined;
+}
+
+export function listCoursesForUser(): Promise<Course[]> {
+  const userId = currentUserId();
+  if (courseCache && courseCache.userId === userId && Date.now() - courseCache.at < COURSE_TTL_MS) {
+    return courseCache.courses;
+  }
+  const entry: CourseCache = { userId, at: Date.now(), courses: request<Course[]>("/courses") };
+  entry.courses.then(
+    (value) => { entry.value = value; },
+    () => { if (courseCache === entry) courseCache = null; },
+  );
+  courseCache = entry;
+  return entry.courses;
 }
 
 export async function getCourse(id: string): Promise<Course | undefined> {
+  const known = peekCourses()?.find((course) => course.id === id);
+  if (known) return known;
   try {
     return await request<Course>(`/courses/${id}`);
   } catch (error) {
@@ -14,29 +47,34 @@ export async function getCourse(id: string): Promise<Course | undefined> {
   }
 }
 
+function fresh<T>(call: Promise<T>): Promise<T> {
+  clearCourseCache();
+  return call.finally(clearCourseCache);
+}
+
 export async function listInstructors(courseId: string): Promise<User[]> {
   return request<User[]>(`/courses/${courseId}/instructors`);
 }
 
 export async function createCourse(input: Pick<Course, "code" | "title" | "term">): Promise<Course> {
-  return request<Course>("/courses", { method: "POST", query: { role: "admin" }, json: input });
+  return fresh(request<Course>("/courses", { method: "POST", query: { role: "admin" }, json: input }));
 }
 
 export async function setCoursePolicy(
   courseId: string,
   body: Pick<Course, "guardrailProfile" | "guardrailMode" | "aiAssist">,
 ): Promise<Course> {
-  return request<Course>(`/courses/${courseId}/policy`, { method: "PATCH", query: { role: "admin" }, json: body });
+  return fresh(request<Course>(`/courses/${courseId}/policy`, { method: "PATCH", query: { role: "admin" }, json: body }));
 }
 
 export async function setCourseStatus(courseId: string, status: CourseStatus): Promise<Course> {
-  return request<Course>(`/courses/${courseId}/status`, { method: "POST", query: { role: "admin" }, json: { status } });
+  return fresh(request<Course>(`/courses/${courseId}/status`, { method: "POST", query: { role: "admin" }, json: { status } }));
 }
 
 export async function uploadGradingGuide(courseId: string, file: File): Promise<Course> {
   const formData = new FormData();
   formData.append("file", file);
-  return request<Course>(`/courses/${courseId}/grading-guide`, { method: "POST", formData });
+  return fresh(request<Course>(`/courses/${courseId}/grading-guide`, { method: "POST", formData }));
 }
 
 export function downloadGrades(courseId: string, role: string, caseKey: string): Promise<void> {
@@ -52,7 +90,7 @@ export function getAtRisk(courseId: string, role: string): Promise<AtRiskReport>
 }
 
 export function setInactivityDays(courseId: string, days: number): Promise<Course> {
-  return request(`/courses/${courseId}/inactivity-days`, { method: "PATCH", json: { days } });
+  return fresh(request(`/courses/${courseId}/inactivity-days`, { method: "PATCH", json: { days } }));
 }
 
 export function downloadChartTime(courseId: string, role: string, start: string, end: string): Promise<void> {
