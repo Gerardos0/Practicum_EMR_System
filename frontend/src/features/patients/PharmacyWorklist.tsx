@@ -8,7 +8,7 @@ import { utep } from "../../theme/tokens";
 import CountTabs from "../../components/CountTabs";
 import EmptyState from "../../components/EmptyState";
 import { SimulationBadge } from "../../components/SimulationMode";
-import { byPatientName, byRoom, isAssignedTo, isCheckedIn, isInRoom, isWaitingRoom, placeLabel } from "./tracker";
+import { byPatientName, byRoom, isAssignedTo, isCheckedIn, isInRoom, isWaitingRoom, placeLabel, visitStatusLabel } from "./tracker";
 
 interface Props {
   rows: PatientRow[];
@@ -165,7 +165,7 @@ export default function PharmacyWorklist({ rows, query, onAssign, onReset, onUna
                           </Typography>
                         </Box>
                         <Box component="td">{diagnosis}</Box>
-                        <Box component="td">{patient.status.encounter}</Box>
+                        <Box component="td">{visitStatusLabel(patient)}</Box>
                         <Box component="td" align="right">
                           <Button
                             size="small"

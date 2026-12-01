@@ -53,9 +53,16 @@ export function placeLabel(patient: Patient): string {
 }
 
 /** Current visit status, with the bed assignment when one is set. */
+/** Visit status for simulation charts. Class work shows its visit type instead of a check-in state. */
+export function visitStatusLabel(patient: Patient): string {
+  if (inClinicWorkflow(patient)) return patient.status.encounter;
+  return patient.encounter?.type || "Assignment";
+}
+
 export function visitLine(patient: Patient): string {
   const place = placeLabel(patient);
-  return place ? `${patient.status.encounter} · ${place}` : patient.status.encounter;
+  const status = visitStatusLabel(patient);
+  return place ? `${status} · ${place}` : status;
 }
 
 export function matchesPatientQuery(row: PatientRow, query: string): boolean {

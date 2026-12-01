@@ -18,6 +18,7 @@ import EmptyState from "../../components/EmptyState";
 import TrackerRow from "../patients/TrackerRow";
 import { Panel, StatCard, StatGrid } from "./components/DashboardParts";
 import { DAY_MS, patientName, since } from "./dashboardFormat";
+import { visitStatusLabel } from "../patients/tracker";
 import { actionLabel } from "../admin/auditLabels";
 const listSx = { listStyle: "none", m: 0, p: 0, containerType: "inline-size" } as const;
 
@@ -188,8 +189,8 @@ export default function InstructorDashboard() {
                   isStudent={false}
                   userId={user.id}
                   onOpen={() => navigate(`/patients/${row.patient.id}`)}
-                  primary={lab ? `${lab.name} ${lab.value} ${lab.unit}` : row.patient.status.encounter}
-                  secondary={lab?.flag ? `${lab.flag} · ${row.patient.status.encounter}` : row.patient.status.encounter}
+                  primary={lab ? `${lab.name} ${lab.value} ${lab.unit}` : visitStatusLabel(row.patient)}
+                  secondary={lab?.flag ? `${lab.flag} · ${visitStatusLabel(row.patient)}` : visitStatusLabel(row.patient)}
                 />
               );
             })}

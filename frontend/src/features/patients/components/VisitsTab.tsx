@@ -58,14 +58,14 @@ export default function VisitsTab({ patient, notes, onChange }: Props) {
         return (
           <Box key={visit.id} sx={{ border: `1px solid ${utep.lineSoft}`, borderRadius: 1, p: 1.5 }}>
             <Typography sx={{ fontWeight: 700 }}>
-              {visit.type} · {visit.status}{visit.current ? " · Current" : ""}
+              {visit.type}{patient.mode === "simulation" ? ` · ${visit.status}` : ""}{visit.current ? " · Current" : ""}
             </Typography>
             <Typography variant="body2" color="text.secondary">
               {visit.date}
               {where ? ` · ${where}` : ""}
               {visit.chiefComplaint ? ` · ${visit.chiefComplaint}` : ""}
             </Typography>
-            {visit.checkedInByName && (
+            {patient.mode === "simulation" && visit.checkedInByName && (
               <Typography variant="body2">
                 Checked in by {visit.checkedInByName}{visit.checkedInAt ? ` · ${formatDateTime(visit.checkedInAt)}` : ""}
               </Typography>

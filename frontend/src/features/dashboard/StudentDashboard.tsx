@@ -14,6 +14,7 @@ import { useSession } from "../auth/useSession";
 import { useAsync } from "../../utils/useAsync";
 import EmptyState from "../../components/EmptyState";
 import { Panel, StatCard, StatGrid } from "./components/DashboardParts";
+import { visitStatusLabel } from "../patients/tracker";
 import { DAY_MS, since } from "./dashboardFormat";
 const listSx = { listStyle: "none", m: 0, p: 0, containerType: "inline-size" } as const;
 
@@ -171,7 +172,7 @@ export default function StudentDashboard() {
                   isStudent
                   userId={user.id}
                   onOpen={() => open(row)}
-                  primary={lab ? `${lab.name} ${lab.value} ${lab.unit}` : row.patient.status.encounter}
+                  primary={lab ? `${lab.name} ${lab.value} ${lab.unit}` : visitStatusLabel(row.patient)}
                   secondary={lab?.flag ? `Flagged ${lab.flag}` : undefined}
                 />
               );
