@@ -75,6 +75,8 @@ export default function SimulationVisitPage() {
   useEffect(() => {
     if (!progress) return;
     if (progress.closed || progress.waitingOnInstructor) {
+      // Syncs the local stage to server state once the visit closes; it settles after one render.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setPanelStage("submit");
       return;
     }
