@@ -188,3 +188,13 @@ async def test_startup_never_adds_a_second_gloria_copy(db_session):
     await _ensure_fresh_pharmacy_visit(db_session, phar, gerardo)
     await db_session.flush()
     assert (await db_session.scalars(mine)).all() == before
+
+
+@pytest.mark.asyncio
+async def test_gloria_ramos_note_can_fill_from_the_chart(db_session):
+    rows = (await db_session.scalars(
+        select(Patient).where(Patient.case_key == "case_hypoglycemia", Patient.mode.in_(["case", "assessment"]))
+    )).all()
+    assert rows
+    for row in rows:
+        assert set(row.prefill_sections) >= {"chief_complaint", "vitals", "labs"}, row.mrn
