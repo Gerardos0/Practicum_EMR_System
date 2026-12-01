@@ -177,7 +177,7 @@ async def test_dose_flags_follow_the_course_mode(client):
             "dose": "10000 mg",
             "route": "oral",
             "frequency": "once",
-            "acknowledgedFlags": ["dose_extreme"],
+            "acknowledgedFlags": ["dose_extreme", "duplicate_therapy", "allergy_match"],
         },
     )
     assert confirmed.status_code == 200, confirmed.text

@@ -2,20 +2,25 @@ import uuid
 from datetime import date, datetime, timezone
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.clinical import (
+    CHART_COLLECTIONS,
     Allergy,
     Appointment,
     ClinicalNote,
+    ClinicalOrder,
     CourseMembership,
     Encounter,
+    Immunization,
+    TherapyRecord,
     LabResult,
     LungSound,
     Medication,
     Patient,
     Problem,
+    Referral,
     Vital,
     VISIT_FLOW,
     current_encounter,
@@ -54,6 +59,20 @@ async def ensure_visible(db: AsyncSession, patient: Patient, user: User, role: s
         )
         await db.commit()
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Case masters are only available to instructors.")
+    if role == "student" and patient.mode == "assessment" and patient.owner_id != user.id:
+        await log_event(
+            db,
+            action="chart.view",
+            entity_type="patient",
+            entity_id=str(patient.id),
+            actor_user_id=user.id,
+            result="denied",
+            course_id=patient.course_id,
+            ip_address=request_ip,
+            detail="Assessment copy belongs to another student.",
+        )
+        await db.commit()
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "This graded chart is assigned to another student.")
     if patient.mode == "simulation":
         from app.services.simulation import station_for
 
@@ -197,6 +216,7 @@ async def apply_status(db, patient: Patient, user: User, role: str, patch: dict,
             visit.checked_in_at = None
             visit.checked_in_by_id = None
             visit.checked_in_by_name = None
+            visit.clear_rooming_review()
         if new in {"Checked out", "Closed"}:
             await _discharge_visit_notes(db, patient, visit)
         visit.status = new
@@ -248,6 +268,35 @@ async def start_visit(db, patient: Patient, user: User, role: str, ip: str | Non
         course_id=patient.course_id,
         ip_address=ip,
         detail=f"Scheduled → {opened.type}",
+    )
+
+
+REVIEW_SECTIONS = {"allergies": "allergies", "medications": "meds"}
+
+
+async def mark_visit_review(db, patient: Patient, user: User, role: str, section: str, ip: str | None) -> None:
+    """Record that allergies or medications were reviewed with the patient during this visit (rooming)."""
+    if section not in REVIEW_SECTIONS:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Review allergies or medications.")
+    if role == "student":
+        ensure_student_may_chart(patient, user, role)
+    elif not (can(role, "patient:update_status") or can(role, "case:author")):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Your role can't record a rooming review.")
+    visit = current_encounter(patient)
+    if visit is None or visit.status in {"Scheduled", "Checked out", "Closed"} or visit.closed_at is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Check the patient in before rooming.")
+    prefix = REVIEW_SECTIONS[section]
+    setattr(visit, f"{prefix}_reviewed_at", utcnow())
+    setattr(visit, f"{prefix}_reviewed_by_name", full_name(user))
+    await log_event(
+        db,
+        action="encounter.review",
+        entity_type="patient",
+        entity_id=str(patient.id),
+        actor_user_id=user.id,
+        course_id=patient.course_id,
+        ip_address=ip,
+        detail=f"{section.capitalize()} reviewed",
     )
 
 
@@ -328,18 +377,14 @@ async def reset_practice(db: AsyncSession, patient: Patient, user: User, role: s
     patient.family_history = snap["family_history"]
     patient.surgical_history = snap["surgical_history"]
     patient.social_history = snap["social_history"]
-    await _replace_children(db, patient, snap)
-    if patient.encounter and snap.get("encounter"):
-        patient.encounter.type = snap["encounter"]["type"]
-        patient.encounter.date = date.fromisoformat(snap["encounter"]["date"])
-        patient.encounter.status = snap["encounter_status"]
-        patient.encounter.care_setting = snap["care_setting"]
-        patient.encounter.chief_complaint = snap["chief_complaint"]
-        patient.encounter.closed_at = None if snap["encounter_status"] not in {"Checked out", "Closed"} else patient.encounter.closed_at
-        if snap["encounter_status"] == "Scheduled":
-            patient.encounter.checked_in_at = None
-            patient.encounter.checked_in_by_id = None
-            patient.encounter.checked_in_by_name = None
+    if "section_locks" in snap:
+        patient.section_locks = dict(snap.get("section_locks") or {})
+    if "prefill_sections" in snap:
+        patient.prefill_sections = list(snap.get("prefill_sections") or [])
+    patient.unit = snap.get("unit")
+    patient.room = snap.get("room")
+    patient.bed = snap.get("bed")
+
     archived = await db.scalars(
         update(ClinicalNote)
         .where(ClinicalNote.patient_id == patient.id, ClinicalNote.archived.is_(False))
@@ -347,7 +392,17 @@ async def reset_practice(db: AsyncSession, patient: Patient, user: User, role: s
         .returning(ClinicalNote.id)
     )
     count = len(list(archived.all()))
-    db.expire(patient, ["allergies", "medications", "problems", "labs", "vitals", "lung_sounds", "encounters"])
+    # Orders and referrals written during practice go with the reset. Fills and
+    # administrations go with their medication rows (ON DELETE CASCADE).
+    await db.execute(delete(ClinicalOrder).where(ClinicalOrder.patient_id == patient.id))
+    await db.execute(delete(Referral).where(Referral.patient_id == patient.id))
+
+    await _reset_encounters(db, patient, snap)
+    await _replace_children(db, patient, snap)
+    # The app's sessions run with autoflush off: write the new rows before the
+    # relationships are expired, or they lose their patient_id.
+    await db.flush()
+    db.expire(patient, list(CHART_COLLECTIONS))
     await log_event(
         db,
         action="patient.reset_practice",
@@ -360,13 +415,59 @@ async def reset_practice(db: AsyncSession, patient: Patient, user: User, role: s
     )
 
 
+async def _reset_encounters(db: AsyncSession, patient: Patient, snap: dict) -> None:
+    """Keep the first visit and restore it. Later practice visits are removed, or
+    closed when an archived note still points at them."""
+    visits = sorted(
+        patient.encounters,
+        key=lambda row: row.opened_at or datetime.min.replace(tzinfo=timezone.utc),
+    )
+    if not visits:
+        return
+    base, extra = visits[0], visits[1:]
+    referenced = set(
+        (
+            await db.scalars(
+                select(ClinicalNote.encounter_id).where(ClinicalNote.patient_id == patient.id)
+            )
+        ).all()
+    )
+    now = utcnow()
+    for visit in extra:
+        if visit.id in referenced:
+            visit.status = "Closed"
+            visit.closed_at = visit.closed_at or now
+        else:
+            patient.encounters.remove(visit)
+            await db.delete(visit)
+    status_now = snap["encounter_status"]
+    encounter_snap = snap.get("encounter") or {}
+    if encounter_snap.get("type"):
+        base.type = encounter_snap["type"]
+    if encounter_snap.get("date"):
+        base.date = date.fromisoformat(encounter_snap["date"])
+    base.status = status_now
+    base.care_setting = snap["care_setting"]
+    base.chief_complaint = snap["chief_complaint"]
+    base.unit = snap.get("unit")
+    base.room = snap.get("room")
+    base.bed = snap.get("bed")
+    base.opened_at = now
+    base.closed_at = now if status_now in {"Checked out", "Closed"} else None
+    base.clear_rooming_review()
+    if status_now == "Scheduled":
+        base.checked_in_at = None
+        base.checked_in_by_id = None
+        base.checked_in_by_name = None
+
+
 def _child_values(item: dict, fields: tuple[str, ...]) -> dict:
     values: dict = {}
     for field in fields:
         if field not in item or item[field] is None:
             continue
         value = item[field]
-        if field == "collected_at" and isinstance(value, str):
+        if field in {"collected_at", "administered_on"} and isinstance(value, str):
             value = date.fromisoformat(value)
         elif field in {"recorded_at", "discontinued_at"} and isinstance(value, str):
             value = datetime.fromisoformat(value)
@@ -405,6 +506,12 @@ async def _replace_children(db: AsyncSession, patient: Patient, snap: dict) -> N
         ("labs", LabResult, ("name", "value", "unit", "reference_range", "flag", "collected_at")),
         ("vitals", Vital, ("label", "value", "recorded_at", "recorded_by_name", "status")),
         ("lung_sounds", LungSound, ("location", "finding", "notes", "recorded_at", "recorded_by_name", "status")),
+        ("immunizations", Immunization, ("vaccine", "administered_on", "dose", "notes", "recorded_by_name", "status")),
+        (
+            "therapy_records",
+            TherapyRecord,
+            ("kind", "category", "label", "side", "value", "unit", "details", "notes", "recorded_at", "recorded_by_name", "status"),
+        ),
     )
     for key, model, fields in specs:
         getattr(patient, key).clear()
@@ -445,7 +552,7 @@ def chart_snapshot(patient: Patient) -> dict:
                 "severity": a.severity,
                 "category": a.category,
             }
-            for a in patient.allergies
+            for a in patient.recorded_allergies
         ],
         "medications": [
             {
@@ -508,6 +615,35 @@ def chart_snapshot(patient: Patient) -> dict:
                 "status": row.status or "recorded",
             }
             for row in patient.lung_sounds
+        ],
+        "immunizations": [
+            {
+                "id": str(row.id),
+                "vaccine": row.vaccine,
+                "administered_on": row.administered_on.isoformat() if row.administered_on else None,
+                "dose": row.dose,
+                "notes": row.notes,
+                "recorded_by_name": row.recorded_by_name,
+                "status": row.status or "recorded",
+            }
+            for row in patient.immunizations
+        ],
+        "therapy_records": [
+            {
+                "id": str(row.id),
+                "kind": row.kind,
+                "category": row.category,
+                "label": row.label,
+                "side": row.side,
+                "value": row.value,
+                "unit": row.unit,
+                "details": dict(row.details or {}),
+                "notes": row.notes,
+                "recorded_at": row.recorded_at.isoformat() if row.recorded_at else None,
+                "recorded_by_name": row.recorded_by_name,
+                "status": row.status or "recorded",
+            }
+            for row in patient.therapy_records
         ],
     }
 
@@ -593,7 +729,9 @@ async def assign_case(
         encounters=[make_encounter(
             visit_type=source.encounter.type if source.encounter else "Office visit",
             when=date.today(),
-            status=source.encounter_status,
+            # A newly assigned copy is a new visit: the chart and its visit both start Scheduled (B-17),
+            # so the student runs check-in themselves.
+            status="Scheduled",
             care_setting=source.care_setting,
             chief_complaint=source.chief_complaint,
             unit=source.unit,
@@ -601,7 +739,7 @@ async def assign_case(
             bed=source.bed,
         )],
     )
-    for item in source.allergies:
+    for item in source.recorded_allergies:
         clone.allergies.append(
             Allergy(substance=item.substance, reaction=item.reaction, severity=item.severity, category=item.category)
         )
@@ -649,12 +787,53 @@ async def assign_case(
                 status=item.status or "recorded",
             )
         )
+    for item in source.immunizations:
+        clone.immunizations.append(
+            Immunization(
+                vaccine=item.vaccine,
+                administered_on=item.administered_on,
+                dose=item.dose,
+                notes=item.notes,
+                recorded_by_name=item.recorded_by_name,
+                status=item.status or "recorded",
+            )
+        )
+    # Baseline rehab measures, goals and plan of care written on the case carry into each copy.
+    for item in source.therapy_records:
+        clone.therapy_records.append(
+            TherapyRecord(
+                kind=item.kind,
+                category=item.category,
+                label=item.label,
+                side=item.side,
+                value=item.value,
+                unit=item.unit,
+                details=dict(item.details or {}),
+                notes=item.notes,
+                recorded_at=item.recorded_at,
+                recorded_by_name=item.recorded_by_name,
+                status=item.status or "recorded",
+            )
+        )
     db.add(clone)
     await db.flush()
 
-    appointments = (await db.scalars(select(Appointment).where(Appointment.patient_id == source.id))).all()
+    appointments = (
+        await db.scalars(
+            select(Appointment).where(Appointment.patient_id == source.id, Appointment.status == "scheduled")
+        )
+    ).all()
     for item in appointments:
-        db.add(Appointment(patient_id=clone.id, when=item.when, kind=item.kind, with_whom=item.with_whom))
+        db.add(
+            Appointment(
+                patient_id=clone.id,
+                when=item.when,
+                kind=item.kind,
+                with_whom=item.with_whom,
+                notes=item.notes,
+                created_by_id=item.created_by_id,
+            )
+        )
 
     await log_event(
         db,
@@ -668,7 +847,7 @@ async def assign_case(
     )
     await db.refresh(
         clone,
-        attribute_names=["owner", "allergies", "medications", "problems", "labs", "vitals", "lung_sounds", "encounters"],
+        attribute_names=["owner", *CHART_COLLECTIONS],
     )
     return clone
 

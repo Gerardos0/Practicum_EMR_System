@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import {
-  Alert, Box, Button, LinearProgress, Paper, Typography,
+  Alert, Box, Button, LinearProgress, Paper, ToggleButton, ToggleButtonGroup, Typography,
 } from "@mui/material";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { listReviewQueue } from "../../api/notes";
+import { listReviewQueue, type ReviewScope } from "../../api/notes";
 import { useSession } from "../auth/useSession";
 import { formatDateTime } from "../../utils/format";
 import { useAsync } from "../../utils/useAsync";
@@ -45,7 +45,8 @@ export default function ReviewQueuePage() {
     setFlash(incoming);
   }
   const filter = tabFromSearch(params.get("status"));
-  const queue = useAsync(() => listReviewQueue(courseId, activeRole), [courseId, activeRole]);
+  const scope: ReviewScope = params.get("scope") === "all" ? "all" : "mine";
+  const queue = useAsync(() => listReviewQueue(courseId, activeRole, scope), [courseId, activeRole, scope]);
 
   useEffect(() => {
     if (!incoming) return;
@@ -61,9 +62,31 @@ export default function ReviewQueuePage() {
 
   return (
     <Box>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        Assessment notes routed to you. Scores you save stay on the note. Students do not see them.
-      </Typography>
+      <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 1.5, mb: 2 }}>
+        <Typography variant="body2" color="text.secondary">
+          {scope === "mine"
+            ? "Assessment notes students routed to you, plus simulation visit notes."
+            : "Every assessment note in this course, whichever instructor it was routed to."}
+          {" "}Scores you save stay on the note. Students do not see them.
+        </Typography>
+        <ToggleButtonGroup
+          size="small"
+          exclusive
+          value={scope}
+          aria-label="Which notes to show"
+          sx={{ "& .MuiToggleButton-root": { color: "text.primary" }, "& .MuiToggleButton-root.Mui-selected": { fontWeight: 700 } }}
+          onChange={(_, value: ReviewScope | null) => {
+            if (!value) return;
+            const next = new URLSearchParams(params);
+            if (value === "all") next.set("scope", "all");
+            else next.delete("scope");
+            setParams(next, { replace: true });
+          }}
+        >
+          <ToggleButton value="mine">Routed to me</ToggleButton>
+          <ToggleButton value="all">All course notes</ToggleButton>
+        </ToggleButtonGroup>
+      </Box>
 
       {flash && (
         <Alert severity="success" onClose={() => setFlash("")} sx={{ mb: 2 }}>{flash}</Alert>
@@ -75,7 +98,11 @@ export default function ReviewQueuePage() {
           idPrefix="review-tab"
           panelId="review-panel"
           value={filter}
-          onChange={(id) => setParams({ status: id }, { replace: true })}
+          onChange={(id) => {
+            const next = new URLSearchParams(params);
+            next.set("status", id);
+            setParams(next, { replace: true });
+          }}
           tabs={FILTERS.map((item) => ({ id: item.id, label: item.label, count: count(item.id) }))}
         />
         <Box role="tabpanel" id="review-panel" aria-labelledby={`review-tab-${filter}`} sx={{ bgcolor: "#fff" }}>

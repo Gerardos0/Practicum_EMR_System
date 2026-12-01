@@ -6,6 +6,7 @@ import EmptyState from "../../../components/EmptyState";
 import { formatDateTime } from "../../../utils/format";
 import { disciplineLabel } from "../../../utils/labels";
 import { templateName } from "../noteTemplates";
+import { visuallyHidden } from "../../../utils/visuallyHidden";
 
 interface Props {
   notes: ClinicalNote[];
@@ -74,7 +75,3 @@ export default function NotesList({ notes, patientId, reviewer, emptyAction, emp
     </Box>
   );
 }
-
-const visuallyHidden = {
-  position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap",
-} as const;

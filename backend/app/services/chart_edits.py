@@ -14,12 +14,14 @@ from app.models.clinical import (
     ClinicalOrder,
     Course,
     LabResult,
+    Immunization,
     LungSound,
     Medication,
     MedicationAdministration,
     MedicationOrder,
     Patient,
     Problem,
+    TherapyRecord,
     Vital,
     current_encounter,
 )
@@ -29,6 +31,7 @@ from app.services.access import can, full_name
 from app.services.audit import log_event
 from app.services.charts import ensure_student_may_chart, utcnow
 from app.services.dose_check import check_dose
+from app.services.med_safety import allergy_flags, duplicate_flags
 from app.services.guardrails import guardrail_mode
 
 
@@ -76,6 +79,8 @@ async def add_allergy(db, patient: Patient, actor: User, role: str, body: dict, 
 async def update_allergy(db, patient: Patient, actor: User, role: str, allergy_id: uuid.UUID, body: dict, ip: str | None) -> None:
     _require_section(role, patient, actor, "allergies")
     row = _find(patient.allergies, allergy_id, "Allergy")
+    if row.status == "entered_in_error":
+        raise HTTPException(status.HTTP_409_CONFLICT, "That allergy was marked entered in error. Add it again instead.")
     if "substance" in body:
         row.substance = (body.get("substance") or "").strip() or row.substance
     if "reaction" in body:
@@ -90,10 +95,11 @@ async def update_allergy(db, patient: Patient, actor: User, role: str, allergy_i
 async def delete_allergy(db, patient: Patient, actor: User, role: str, allergy_id: uuid.UUID, ip: str | None) -> None:
     _require_section(role, patient, actor, "allergies")
     row = _find(patient.allergies, allergy_id, "Allergy")
-    name = row.substance
-    patient.allergies.remove(row)
-    await db.delete(row)
-    await _touch(db, patient, actor, ip, "allergy.delete", name)
+    if row.status == "entered_in_error":
+        raise HTTPException(status.HTTP_409_CONFLICT, "That allergy was already marked entered in error.")
+    # Kept in the chart, hidden from the allergy list and alerts (B-15).
+    row.status = "entered_in_error"
+    await _touch(db, patient, actor, ip, "allergy.entered_in_error", row.substance)
 
 
 def _names(body: dict, fallback: str = "") -> tuple[str, str | None, list[str]]:
@@ -103,7 +109,17 @@ def _names(body: dict, fallback: str = "") -> tuple[str, str | None, list[str]]:
     return generic or fallback, rxcui, brands
 
 
-async def _dose_flags(db, patient: Patient, role: str, dose: str, drug_name: str, body: dict) -> list[dict]:
+async def _dose_flags(
+    db,
+    patient: Patient,
+    role: str,
+    dose: str,
+    drug_name: str,
+    body: dict,
+    *,
+    names: list[str | None] | None = None,
+    exclude_id: uuid.UUID | None = None,
+) -> list[dict]:
     if body.get("clear_flags") and can(role, "note:cosign"):
         await log_event(
             db,
@@ -117,12 +133,18 @@ async def _dose_flags(db, patient: Patient, role: str, dose: str, drug_name: str
         return []
     mode = await guardrail_mode(db, patient.course_id)
     flags = [] if mode == "off" else check_dose(dose, drug_name)
+    if mode != "off":
+        # FR-26: alerts a real EMR raises on entry. The course's guardrail mode decides whether a
+        # student must acknowledge them, and "off" keeps planted allergy traps hidden.
+        drug_names = names or [drug_name]
+        others = [row for row in patient.medications if row.id != exclude_id]
+        flags += allergy_flags(drug_names, patient.recorded_allergies) + duplicate_flags(drug_names, others)
     if role == "student" and flags:
         acknowledged = set(body.get("acknowledged_flags") or [])
         if mode == "block":
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, flags[0]["message"])
         if mode == "acknowledge" and any(flag["code"] not in acknowledged for flag in flags):
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Confirm the dose warning before saving.")
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Confirm the medication warnings before saving.")
     return flags
 
 
@@ -133,7 +155,10 @@ async def add_medication(db, patient: Patient, actor: User, role: str, body: dic
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Name the medication.")
     generic, rxcui, brands = _names(body, name)
     dose = (body.get("dose") or "").strip()
-    flags = await _dose_flags(db, patient, role, dose, generic or name, {**body, "_actor_id": actor.id})
+    flags = await _dose_flags(
+        db, patient, role, dose, generic or name, {**body, "_actor_id": actor.id},
+        names=[name, generic, *brands],
+    )
     is_compound = bool(body.get("is_compound"))
     patient.medications.append(
         Medication(
@@ -187,7 +212,11 @@ async def update_medication(db, patient: Patient, actor: User, role: str, medica
     if isinstance(body.get("brand_names"), list):
         row.brand_names = [str(item).strip() for item in body["brand_names"] if str(item).strip()]
     drug = row.generic_name or row.name
-    row.flags = await _dose_flags(db, patient, role, row.dose or "", drug, {**body, "_actor_id": actor.id})
+    row.flags = await _dose_flags(
+        db, patient, role, row.dose or "", drug, {**body, "_actor_id": actor.id},
+        names=[row.name, row.generic_name, *(row.brand_names or [])],
+        exclude_id=row.id,
+    )
     await _touch(db, patient, actor, ip, "medication.update", row.name)
 
 
@@ -227,8 +256,8 @@ async def _simulation_nurse(db, patient: Patient, actor: User, role: str) -> Non
 async def add_vital(db, patient: Patient, actor: User, role: str, body: dict, ip: str | None) -> None:
     if patient.mode == "simulation":
         await _simulation_nurse(db, patient, actor, role)
-    elif not _can_edit_section(role, patient, "vitals"):
-        _deny("vitals")
+    else:
+        _require_section(role, patient, actor, "vitals")
     label = (body.get("label") or "").strip()
     value = (body.get("value") or "").strip()
     if not label or not value:
@@ -254,8 +283,8 @@ async def add_vital(db, patient: Patient, actor: User, role: str, body: dict, ip
 async def mark_vital_entered_in_error(db, patient: Patient, actor: User, role: str, vital_id: uuid.UUID, ip: str | None) -> None:
     if patient.mode == "simulation":
         await _simulation_nurse(db, patient, actor, role)
-    elif not _can_edit_section(role, patient, "vitals"):
-        _deny("vitals")
+    else:
+        _require_section(role, patient, actor, "vitals")
     row = _find(patient.vitals, vital_id, "Vital")
     if row.status == "entered_in_error":
         raise HTTPException(status.HTTP_409_CONFLICT, "That vital was already marked entered in error.")
@@ -266,8 +295,8 @@ async def mark_vital_entered_in_error(db, patient: Patient, actor: User, role: s
 async def add_lung_sound(db, patient: Patient, actor: User, role: str, body: dict, ip: str | None) -> None:
     if patient.mode == "simulation":
         await _simulation_nurse(db, patient, actor, role)
-    elif not _can_edit_section(role, patient, "lung_sounds"):
-        _deny("lung_sounds")
+    else:
+        _require_section(role, patient, actor, "lung_sounds")
     location = (body.get("location") or "").strip().upper()
     finding = (body.get("finding") or "").strip().lower()
     if location not in LUNG_SOUND_LOCATIONS:
@@ -298,13 +327,210 @@ async def mark_lung_sound_entered_in_error(
 ) -> None:
     if patient.mode == "simulation":
         await _simulation_nurse(db, patient, actor, role)
-    elif not _can_edit_section(role, patient, "lung_sounds"):
-        _deny("lung_sounds")
+    else:
+        _require_section(role, patient, actor, "lung_sounds")
     row = _find(patient.lung_sounds, lung_sound_id, "Lung sound")
     if row.status == "entered_in_error":
         raise HTTPException(status.HTTP_409_CONFLICT, "That lung sound was already marked entered in error.")
     row.status = "entered_in_error"
     await _touch(db, patient, actor, ip, "lung_sound.entered_in_error", f"{row.location} {row.finding}")
+
+
+async def add_immunization(db, patient: Patient, actor: User, role: str, body: dict, ip: str | None) -> None:
+    _require_section(role, patient, actor, "immunizations")
+    vaccine = (body.get("vaccine") or "").strip()
+    if not vaccine:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Name the vaccine.")
+    given = body.get("administered_on")
+    if given and given > utcnow().date():
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "The date given can't be in the future.")
+    patient.immunizations.append(
+        Immunization(
+            vaccine=vaccine,
+            administered_on=given,
+            dose=(body.get("dose") or "").strip() or None,
+            notes=(body.get("notes") or "").strip() or None,
+            recorded_by_name=full_name(actor),
+            status="recorded",
+        )
+    )
+    await _touch(db, patient, actor, ip, "immunization.add", vaccine)
+
+
+async def mark_immunization_entered_in_error(
+    db, patient: Patient, actor: User, role: str, immunization_id: uuid.UUID, ip: str | None
+) -> None:
+    _require_section(role, patient, actor, "immunizations")
+    row = _find(patient.immunizations, immunization_id, "Immunization")
+    if row.status == "entered_in_error":
+        raise HTTPException(status.HTTP_409_CONFLICT, "That immunization was already marked entered in error.")
+    row.status = "entered_in_error"
+    await _touch(db, patient, actor, ip, "immunization.entered_in_error", row.vaccine)
+
+
+# ---- Rehab flowsheet (physical therapy) -------------------------------------------------------------
+
+MEASURE_CATEGORIES = ("rom", "mmt", "special_test", "outcome", "pain", "balance", "gait", "other")
+TREATMENT_CATEGORIES = (
+    "therapeutic_exercise", "neuromuscular_reeducation", "manual_therapy", "gait_training",
+    "therapeutic_activity", "modality", "education", "other",
+)
+GOAL_TERMS = ("short", "long")
+GOAL_PROGRESS = ("not_started", "progressing", "met", "not_met", "discontinued")
+SIDES = ("left", "right", "bilateral")
+
+
+def _clean(value, limit: int) -> str | None:
+    text = (str(value) if value is not None else "").strip()
+    return text[:limit] or None
+
+
+def _snake(key: str) -> str:
+    return "".join(f"_{ch.lower()}" if ch.isupper() else ch for ch in key)
+
+
+def _therapy_details(kind: str, body: dict, previous: dict | None = None) -> dict:
+    """Validate the kind-specific fields. Keys may arrive camelCase from the browser; they are stored snake_case."""
+    raw = dict(previous or {})
+    raw.update({_snake(key): value for key, value in (body.get("details") or {}).items() if value is not None})
+    if kind == "goal":
+        term = raw.get("term") or "short"
+        if term not in GOAL_TERMS:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "A goal is short-term or long-term.")
+        progress = raw.get("progress") or "not_started"
+        if progress not in GOAL_PROGRESS:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown goal progress.")
+        target_date = raw.get("target_date")
+        if target_date:
+            try:
+                datetime.fromisoformat(str(target_date))
+            except ValueError as err:
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Target date must be a date.") from err
+        return {
+            "term": term, "progress": progress,
+            "baseline": _clean(raw.get("baseline"), 200), "target": _clean(raw.get("target"), 200),
+            "target_date": str(target_date)[:10] if target_date else None,
+        }
+    if kind == "treatment":
+        try:
+            minutes = int(raw.get("minutes") or 0)
+        except (TypeError, ValueError) as err:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Minutes must be a whole number.") from err
+        if minutes < 0 or minutes > 240:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Minutes must be between 0 and 240.")
+        return {"minutes": minutes, "timed": bool(raw.get("timed", True))}
+    if kind == "plan":
+        try:
+            weeks = int(raw["duration_weeks"]) if raw.get("duration_weeks") not in (None, "") else None
+        except (TypeError, ValueError) as err:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Duration must be a number of weeks.") from err
+        return {
+            "frequency": _clean(raw.get("frequency"), 80), "duration_weeks": weeks,
+            "prognosis": _clean(raw.get("prognosis"), 40), "interventions": _clean(raw.get("interventions"), 2000),
+        }
+    return {}
+
+
+async def add_therapy_record(db, patient: Patient, actor: User, role: str, body: dict, ip: str | None) -> None:
+    """Add a row to the rehab flowsheet. A new plan of care replaces the previous one (kept as history)."""
+    _require_section(role, patient, actor, "therapy")
+    kind = body.get("kind")
+    label = (body.get("label") or "").strip()
+    category = body.get("category") or None
+    if kind == "plan":
+        label = label or "Plan of care"
+    if not label:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Name what you're recording.")
+    if kind == "measure" and category not in MEASURE_CATEGORIES:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Pick the kind of test or measure.")
+    if kind == "treatment" and category not in TREATMENT_CATEGORIES:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Pick the kind of intervention.")
+    if kind == "measure" and not (body.get("value") or "").strip():
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Record the result.")
+    side = body.get("side") or None
+    if side is not None and side not in SIDES:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Side is left, right, or bilateral.")
+    details = _therapy_details(kind, body)
+    if kind == "plan":
+        for row in patient.therapy_records:
+            if row.kind == "plan" and row.status == "recorded":
+                row.status = "superseded"
+    visit = current_encounter(patient)
+    patient.therapy_records.append(
+        TherapyRecord(
+            encounter_id=visit.id if visit else None,
+            kind=kind,
+            category=category if kind in {"measure", "treatment"} else None,
+            label=label[:200],
+            side=side if kind == "measure" else None,
+            value=_clean(body.get("value"), 120) if kind == "measure" else None,
+            unit=_clean(body.get("unit"), 40) if kind == "measure" else None,
+            details=details,
+            notes=_clean(body.get("notes"), 4000),
+            recorded_at=utcnow(),
+            recorded_by_name=full_name(actor),
+            status="recorded",
+        )
+    )
+    await _touch(db, patient, actor, ip, f"therapy.{kind}.add", label[:120])
+
+
+async def update_therapy_goal(
+    db, patient: Patient, actor: User, role: str, record_id: uuid.UUID, body: dict, ip: str | None
+) -> None:
+    """Goals are the one flowsheet row that changes over an episode: progress and wording get updated."""
+    _require_section(role, patient, actor, "therapy")
+    row = _find(patient.therapy_records, record_id, "Flowsheet entry")
+    if row.kind != "goal":
+        raise HTTPException(status.HTTP_409_CONFLICT, "Only goals can be updated. Record a new measure instead.")
+    if row.status != "recorded":
+        raise HTTPException(status.HTTP_409_CONFLICT, "That goal was marked entered in error.")
+    if body.get("label") is not None:
+        label = str(body["label"]).strip()
+        if not label:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "A goal needs wording.")
+        row.label = label[:200]
+    row.details = _therapy_details("goal", body, row.details)
+    if body.get("notes") is not None:
+        row.notes = _clean(body.get("notes"), 4000)
+    await _touch(db, patient, actor, ip, "therapy.goal.update", f"{row.label[:100]} · {row.details.get('progress')}")
+
+
+async def mark_therapy_entered_in_error(
+    db, patient: Patient, actor: User, role: str, record_id: uuid.UUID, ip: str | None
+) -> None:
+    _require_section(role, patient, actor, "therapy")
+    row = _find(patient.therapy_records, record_id, "Flowsheet entry")
+    if row.status == "entered_in_error":
+        raise HTTPException(status.HTTP_409_CONFLICT, "That entry was already marked entered in error.")
+    row.status = "entered_in_error"
+    await _touch(db, patient, actor, ip, f"therapy.{row.kind}.entered_in_error", row.label[:120])
+
+
+# ---- Medication history (pharmacy) ----------------------------------------------------------------
+
+RECONCILE_STATUSES = ("taking_as_prescribed", "taking_differently", "not_taking", "stopped")
+
+
+async def reconcile_medication(
+    db, patient: Patient, actor: User, role: str, medication_id: uuid.UUID, body: dict, ip: str | None
+) -> None:
+    """Record what the patient reports about one medication. It documents, it doesn't change the order."""
+    ensure_student_may_chart(patient, actor, role)
+    if role != "student" and not (can(role, "patient:update_status") or can(role, "case:author")):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Your role can't document a medication history.")
+    med = _find(patient.medications, medication_id, "Medication")
+    choice = body.get("status")
+    if choice not in RECONCILE_STATUSES:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Choose what the patient reports for this medication.")
+    note = _clean(body.get("note"), 1000)
+    if choice != "taking_as_prescribed" and not note:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Say how they take it, or why they stopped.")
+    med.reconcile_status = choice
+    med.reconcile_note = note
+    med.reconciled_at = utcnow()
+    med.reconciled_by_name = full_name(actor)
+    await _touch(db, patient, actor, ip, "medication.reconcile", f"{med.name} · {choice.replace('_', ' ')}")
 
 
 async def add_lab(db, patient: Patient, actor: User, role: str, body: dict, ip: str | None) -> None:
@@ -441,8 +667,10 @@ async def submit_medication_order(
         station = await station_for(db, patient.id, actor.id)
         if station not in {"nurse", "pharmacist", "provider"} and not can(role, "case:author"):
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Only a simulation station can submit a fill for verification.")
-    elif not (_can_edit_section(role, patient, "medications") or can(role, "case:author")):
-        _deny("medications")
+    else:
+        ensure_student_may_chart(patient, actor, role)
+        if not (_can_edit_section(role, patient, "medications") or can(role, "case:author")):
+            _deny("medications")
     med = _find(patient.medications, medication_id, "Medication")
     if med.status != "active":
         raise HTTPException(status.HTTP_409_CONFLICT, "Only an active medication can be submitted for verification.")
@@ -486,6 +714,8 @@ async def review_medication_order(
     if decision == "resubmit":
         if order.status != "held":
             raise HTTPException(status.HTTP_409_CONFLICT, "Only a held fill can be resubmitted.")
+        if patient.mode != "simulation":
+            ensure_student_may_chart(patient, reviewer, role)
         if not (
             order.submitted_by_id == reviewer.id
             or _can_edit_section(role, patient, "medications")
@@ -586,6 +816,8 @@ async def update_clinical_order(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Order not found on this chart.")
     if order.status == "cancelled":
         raise HTTPException(status.HTTP_409_CONFLICT, "This order is cancelled.")
+    if order.status == "resulted":
+        raise HTTPException(status.HTTP_409_CONFLICT, "This order has a result. Correct the lab result instead.")
     if "name" in body and body.get("name") is not None:
         name = (body.get("name") or "").strip()
         if not name:
@@ -606,6 +838,45 @@ async def update_clinical_order(
     return order
 
 
+async def result_lab_order(
+    db: AsyncSession, patient: Patient, actor: User, role: str, order_id: uuid.UUID, body: dict, ip: str | None
+) -> ClinicalOrder:
+    """FR-29: report a result back on a lab order. The result lands in the Labs list, linked to its order."""
+    ensure_student_may_chart(patient, actor, role)
+    if not _can_edit_section(role, patient, "labs"):
+        _deny("labs")
+    order = await db.get(ClinicalOrder, order_id)
+    if order is None or order.patient_id != patient.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Order not found on this chart.")
+    if order.kind != "lab":
+        raise HTTPException(status.HTTP_409_CONFLICT, "Only lab orders return results here.")
+    if order.status == "cancelled":
+        raise HTTPException(status.HTTP_409_CONFLICT, "This order is cancelled.")
+    collected = body["collected_at"]
+    if collected > utcnow().date():
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "The collection date can't be in the future.")
+    name = (body.get("name") or "").strip() or order.name
+    patient.labs.append(
+        LabResult(
+            name=name[:120],
+            value=body["value"].strip(),
+            unit=(body.get("unit") or "").strip(),
+            reference_range=(body.get("reference_range") or "").strip(),
+            flag=(body.get("flag") or "").strip() or None,
+            collected_at=collected,
+            encounter_id=order.encounter_id,
+            order_id=order.id,
+        )
+    )
+    if body.get("final", True):
+        order.status = "resulted"
+        order.resulted_at = utcnow()
+        order.resulted_by_name = full_name(actor)
+    order.updated_at = utcnow()
+    await _touch(db, patient, actor, ip, "clinical_order.result", f"{order.name}: {name} {body['value'].strip()}")
+    return order
+
+
 def clinical_order_out(order: ClinicalOrder) -> dict:
     return {
         "id": str(order.id),
@@ -620,6 +891,8 @@ def clinical_order_out(order: ClinicalOrder) -> dict:
         "ordered_by_name": order.ordered_by_name,
         "ordered_at": order.ordered_at,
         "updated_at": order.updated_at,
+        "resulted_at": order.resulted_at,
+        "resulted_by_name": order.resulted_by_name,
     }
 
 

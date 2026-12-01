@@ -1,12 +1,13 @@
 import { useRef, useState } from "react";
 import { Alert, Box, Button, Paper, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from "@mui/material";
-import { downloadChartTime, downloadGrades, getActivity, getCourse, uploadGradingGuide } from "../../api/courses";
+import { downloadChartTime, downloadGrades, getActivity, getCourse, saveGradingGuide, uploadGradingGuide } from "../../api/courses";
 import { useSession } from "../auth/useSession";
 import { can } from "../../utils/permissions";
 import { useAsync } from "../../utils/useAsync";
 import { formatDateTime } from "../../utils/format";
 import { usePageHeading } from "../../components/usePageHeading";
 import CourseRubricPanel from "../encounters/components/CourseRubricPanel";
+import RubricCriteriaEditor from "../encounters/components/RubricCriteriaEditor";
 import NoteTemplateAuthor from "../encounters/components/NoteTemplateAuthor";
 
 function iso(day: Date) {
@@ -23,6 +24,7 @@ export default function TeachingPage() {
   const [caseKey, setCaseKey] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [editingRubric, setEditingRubric] = useState(false);
   const [start, setStart] = useState(() => {
     const day = new Date();
     day.setDate(day.getDate() - 30);
@@ -44,7 +46,24 @@ export default function TeachingPage() {
       {error && <Alert severity="error" onClose={() => setError("")}>{error}</Alert>}
       <Paper sx={{ p: 2.5, borderRadius: "16px" }}>
         <Typography component="h2" variant="h6">Rubric</Typography>
-        <CourseRubricPanel guide={course.data?.gradingGuide} fileName={course.data?.rubricFileName} />
+        {editingRubric && courseId ? (
+          <RubricCriteriaEditor
+            criteria={course.data?.gradingGuide?.criteria ?? []}
+            onCancel={() => setEditingRubric(false)}
+            onSave={async (criteria) => {
+              course.setData(await saveGradingGuide(courseId, criteria));
+              setEditingRubric(false);
+              setMessage("Rubric criteria saved. Students can read the rubric; scores stay hidden.");
+            }}
+          />
+        ) : (
+          <CourseRubricPanel guide={course.data?.gradingGuide} fileName={course.data?.rubricFileName} />
+        )}
+        {canUpload && !editingRubric && (
+          <Button sx={{ mt: 1.5, mr: 1 }} onClick={() => setEditingRubric(true)}>
+            {course.data?.gradingGuide?.criteria?.length ? "Edit criteria" : "Type criteria instead"}
+          </Button>
+        )}
         {canUpload && (
           <>
             <input ref={fileInput} hidden type="file" accept=".pdf,.docx" onChange={async (event) => {
@@ -54,7 +73,8 @@ export default function TeachingPage() {
               setError("");
               try {
                 course.setData(await uploadGradingGuide(courseId, file));
-                setMessage(`${file.name} was converted into scoring criteria.`);
+                setMessage(`${file.name} was converted into scoring criteria. Check them below and fix anything that didn't convert cleanly.`);
+                setEditingRubric(true);
               } catch (e) {
                 setError((e as Error).message);
               }

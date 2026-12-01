@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Alert, Box, Button, MenuItem, Paper, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography,
 } from "@mui/material";
@@ -18,10 +18,20 @@ type Priority = "routine" | "stat";
 
 const EMPTY = { kind: "lab" as Kind, name: "", priority: "routine" as Priority, specimen: "", instructions: "" };
 
-function useOrderList(patient: Patient) {
+type OrdersChanged = (rows: ClinicalOrderRecord[]) => void;
+
+function useOrderList(patient: Patient, onOrdersChanged?: OrdersChanged) {
   const { user, activeRole } = useSession();
   const editable = canChartPatient(activeRole, patient, user.id);
   const orders = useAsync(() => listClinicalOrders(activeRole, patient.id), [activeRole, patient.id]);
+  // Let a parent (the visit workspace) keep its progress in step with orders placed or changed here.
+  const notify = useRef(onOrdersChanged);
+  useEffect(() => {
+    notify.current = onOrdersChanged;
+  });
+  useEffect(() => {
+    if (orders.data) notify.current?.(orders.data);
+  }, [orders.data]);
   return { activeRole, editable, orders };
 }
 
@@ -106,7 +116,10 @@ function OrderTable({
               <TableCell sx={{ fontWeight: 700, color: utep.navy }}>{row.name}</TableCell>
               <TableCell>{row.priority === "stat" ? "STAT" : "Routine"}</TableCell>
               <TableCell>{[row.specimen, row.instructions].filter(Boolean).join(" · ") || "—"}</TableCell>
-              <TableCell sx={{ textTransform: "capitalize" }}>{row.status}</TableCell>
+              <TableCell sx={{ textTransform: "capitalize" }}>
+                {row.status}
+                {row.status === "resulted" && row.resultedByName ? ` · ${row.resultedByName}` : ""}
+              </TableCell>
               <TableCell>{row.orderedByName} · {formatDateTime(row.orderedAt)}</TableCell>
               {editable && (
                 <TableCell align="right">
@@ -126,8 +139,8 @@ function OrderTable({
   );
 }
 
-export function EnterOrders({ patient }: { patient: Patient }) {
-  const { activeRole, editable, orders } = useOrderList(patient);
+export function EnterOrders({ patient, onOrdersChanged }: { patient: Patient; onOrdersChanged?: OrdersChanged }) {
+  const { activeRole, editable, orders } = useOrderList(patient, onOrdersChanged);
   const [draft, setDraft] = useState(EMPTY);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -177,8 +190,8 @@ export function EnterOrders({ patient }: { patient: Patient }) {
   );
 }
 
-export function EditOrders({ patient }: { patient: Patient }) {
-  const { activeRole, editable, orders } = useOrderList(patient);
+export function EditOrders({ patient, onOrdersChanged }: { patient: Patient; onOrdersChanged?: OrdersChanged }) {
+  const { activeRole, editable, orders } = useOrderList(patient, onOrdersChanged);
   const [draft, setDraft] = useState(EMPTY);
   const [editing, setEditing] = useState<string | null>(null);
   const [error, setError] = useState("");

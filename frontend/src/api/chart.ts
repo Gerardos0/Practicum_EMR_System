@@ -1,4 +1,4 @@
-import type { Allergy, LabResult, LungSound, Medication, Patient, Problem, Role, Vital } from "../types";
+import type { Allergy, Immunization, LabResult, LungSound, Medication, Patient, Problem, ReconcileStatus, Role, TherapyRecord, Vital } from "../types";
 import { request } from "./client";
 
 function chart(role: Role, patientId: string, path: string, method: string, json?: unknown) {
@@ -103,10 +103,27 @@ export interface ClinicalOrderRecord {
   priority: "routine" | "stat";
   specimen?: string | null;
   instructions?: string | null;
-  status: "ordered" | "cancelled";
+  status: "ordered" | "resulted" | "cancelled";
   orderedByName: string;
   orderedAt: string;
   updatedAt?: string | null;
+  resultedAt?: string | null;
+  resultedByName?: string | null;
+}
+
+export interface OrderResultInput {
+  name?: string;
+  value: string;
+  unit?: string;
+  referenceRange?: string;
+  flag?: "H" | "L";
+  collectedAt: string;
+  /** false while more analytes from the same order are still to be entered */
+  final?: boolean;
+}
+
+export function resultLabOrder(role: Role, patientId: string, orderId: string, body: OrderResultInput): Promise<ClinicalOrderRecord> {
+  return request<ClinicalOrderRecord>(`/patients/${patientId}/orders/${orderId}/result`, { method: "POST", query: { role }, json: body });
 }
 
 export interface ClinicalOrderInput {
@@ -177,6 +194,44 @@ export function addLungSound(
 
 export function markLungSoundEnteredInError(role: Role, patientId: string, lungSoundId: string): Promise<Patient> {
   return chart(role, patientId, `/lung-sounds/${lungSoundId}/entered-in-error`, "POST");
+}
+
+export function addImmunization(
+  role: Role,
+  patientId: string,
+  body: Pick<Immunization, "vaccine" | "administeredOn" | "dose" | "notes">,
+): Promise<Patient> {
+  return chart(role, patientId, "/immunizations", "POST", body);
+}
+
+export type TherapyRecordInput = Pick<TherapyRecord, "kind" | "label"> &
+  Partial<Pick<TherapyRecord, "category" | "side" | "value" | "unit" | "notes">> & { details?: TherapyRecord["details"] };
+
+/** Rehab flowsheet: a test or measure, a goal, a treatment given, or a new plan of care. */
+export function addTherapyRecord(role: Role, patientId: string, body: TherapyRecordInput): Promise<Patient> {
+  return chart(role, patientId, "/therapy", "POST", body);
+}
+
+/** Update a goal's progress or wording. */
+export function updateTherapyGoal(
+  role: Role, patientId: string, recordId: string, body: { label?: string; details?: TherapyRecord["details"]; notes?: string },
+): Promise<Patient> {
+  return chart(role, patientId, `/therapy/${recordId}`, "PATCH", body);
+}
+
+export function markTherapyEnteredInError(role: Role, patientId: string, recordId: string): Promise<Patient> {
+  return chart(role, patientId, `/therapy/${recordId}/entered-in-error`, "POST");
+}
+
+/** Medication history: record what the patient reports about one medication. */
+export function reconcileMedication(
+  role: Role, patientId: string, medicationId: string, body: { status: ReconcileStatus; note?: string },
+): Promise<Patient> {
+  return chart(role, patientId, `/medications/${medicationId}/reconcile`, "POST", body);
+}
+
+export function markImmunizationEnteredInError(role: Role, patientId: string, immunizationId: string): Promise<Patient> {
+  return chart(role, patientId, `/immunizations/${immunizationId}/entered-in-error`, "POST");
 }
 
 export function addLab(role: Role, patientId: string, body: Omit<LabResult, "id">): Promise<Patient> {

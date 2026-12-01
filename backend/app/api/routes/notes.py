@@ -2,7 +2,7 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, or_, select, true
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import CurrentUser, DbSession
@@ -12,7 +12,6 @@ from app.schemas.clinical import (
     AddendumBody,
     CommentBody,
     DraftCreate,
-    InstructorEdit,
     ScoreWrite,
     SectionCommentIn,
     DraftPatch,
@@ -34,7 +33,7 @@ from app.services.notes import (
     add_section_comment,
     cosign_note,
     create_draft,
-    instructor_edit_note,
+    add_instructor_correction,
     save_scores,
     ensure_can_read,
     load_note,
@@ -299,10 +298,10 @@ async def addendum(
     return note_out(await _reload(db, note), include_scores=role != "student")
 
 
-@router.patch("/notes/{note_id}/instructor-edit", response_model=NoteOut, response_model_exclude_none=True)
-async def instructor_edit(
+@router.post("/notes/{note_id}/corrections", response_model=NoteOut, response_model_exclude_none=True)
+async def instructor_correction(
     note_id: uuid.UUID,
-    body: InstructorEdit,
+    body: AddendumBody,
     db: DbSession,
     user: CurrentUser,
     request: Request,
@@ -311,7 +310,7 @@ async def instructor_edit(
     note = await _reviewable(db, user, role, note_id, request)
     patient = await load_patient(db, note.patient_id)
     await ensure_course_open(db, patient.course_id)
-    await instructor_edit_note(db, note, user, role, body.model_dump(exclude_unset=True), _ip(request), patient.course_id)
+    await add_instructor_correction(db, note, user, role, body.body, _ip(request), patient.course_id)
     await db.commit()
     return note_out(await _reload(db, note), include_scores=True)
 
@@ -339,6 +338,7 @@ async def review_queue(
     user: CurrentUser,
     course_id: Annotated[uuid.UUID, Query()],
     role: Annotated[str, Query()] = "instructor",
+    scope: Annotated[str, Query(pattern="^(mine|all)$")] = "mine",
 ):
     rows = await memberships_for(db, user.id)
     require_course(role, course_id, user, rows)
@@ -354,6 +354,7 @@ async def review_queue(
                     and_(
                         ClinicalNote.mode == "assessment",
                         ClinicalNote.status.in_(("pending_review", "returned", "cosigned")),
+                        ClinicalNote.routed_to_id == user.id if scope == "mine" else true(),
                     ),
                     and_(
                         ClinicalNote.mode == "simulation",

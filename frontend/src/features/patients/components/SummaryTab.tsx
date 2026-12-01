@@ -7,6 +7,7 @@ import { addAllergy, addLungSound, addVital, markLungSoundEnteredInError, markVi
 import VitalsChart from "./VitalsChart";
 import PatientReportedCard from "./PatientReportedCard";
 import VisitRecord from "./VisitRecord";
+import ImmunizationsCard from "./ImmunizationsCard";
 import { useSession } from "../../auth/useSession";
 import { can } from "../../../utils/permissions";
 import { canChartPatient, canEditSection } from "../../chart/access";
@@ -137,19 +138,27 @@ export default function SummaryTab({ patient: p, notes, onAdvance, onChange }: P
       };
     }
     if (!submitted) {
+      // Before a note exists, send the student through the guided visit rather than straight to a note.
+      const started = p.status.encounter !== "Scheduled";
       return {
         severity: "info" as const,
-        title: p.mode === "assessment" ? "Write the note" : "Practice note",
-        body: p.mode === "assessment"
-          ? "Read the summary, then start a note. You choose an instructor when you submit."
-          : "This one isn't graded.",
-        action: noteButton,
+        title: started ? "Visit in progress" : p.mode === "assessment" ? "Start the visit" : "Practice visit",
+        body: started
+          ? "Pick up where you left off: the visit page shows what's done and what's next."
+          : `The visit page walks you through check-in, rooming, orders, the note and checkout.${p.mode === "assessment" ? "" : " This one isn't graded."}`,
+        action: (
+          <Button variant="contained" color="secondary" onClick={() => navigate(`/patients/${p.id}/visit`)}>
+            {started ? "Continue visit" : "Open visit"}
+          </Button>
+        ),
       };
     }
     return null;
   })();
 
-  const upcoming = [...(appts.data ?? [])].sort((a, b) => a.when.localeCompare(b.when));
+  const upcoming = [...(appts.data ?? [])]
+    .filter((item) => (item.status ?? "scheduled") === "scheduled")
+    .sort((a, b) => a.when.localeCompare(b.when));
   const nextAppointment = upcoming.find((item) => new Date(item.when).getTime() >= now) ?? upcoming[0];
 
   return (
@@ -195,7 +204,7 @@ export default function SummaryTab({ patient: p, notes, onAdvance, onChange }: P
               {ADVANCE_LABEL[next]}
             </Button>
           )}
-          {!nextStep?.action && noteButton}
+          {nextStep?.action !== noteButton && noteButton}
         </Box>
         <Typography variant="subtitle2">Chief complaint</Typography>
         <Typography variant="body2">{p.chiefComplaint || "Not documented"}</Typography>
@@ -269,7 +278,7 @@ export default function SummaryTab({ patient: p, notes, onAdvance, onChange }: P
                 {canEditSection(activeRole, p, "allergies", user.id) && rows.map((item) => item.id && (
                   <Button key={item.id} size="small" color="error" onClick={async () => {
                     try { onChange(await removeAllergy(activeRole, p.id, item.id!)); } catch (e) { setError((e as Error).message); }
-                  }}>Remove {item.substance}</Button>
+                  }} aria-label={`Mark ${item.substance} entered in error`}>Entered in error</Button>
                 ))}
               </Box>
             );
@@ -325,6 +334,8 @@ export default function SummaryTab({ patient: p, notes, onAdvance, onChange }: P
           )}
         </Paper>
       </Box>
+
+      <ImmunizationsCard patient={p} onChange={onChange} cardSx={card} titleSx={titleSx} />
 
       <Paper sx={card}>
         <Typography component="h2" variant="h6" sx={titleSx}>Lung sounds</Typography>
@@ -441,7 +452,7 @@ export default function SummaryTab({ patient: p, notes, onAdvance, onChange }: P
             <Box sx={{ display: "flex", flexDirection: "column", gap: 1.25 }}>
               {p.problems.map((pr) => (
                 <Box key={pr.description} sx={{ p: 1.5, borderRadius: "12px", bgcolor: "#F7F8FB", border: `1px solid ${utep.line}` }}>
-                  {pr.code && <Typography variant="caption" sx={{ fontWeight: 800, color: utep.orange, display: "block" }}>{pr.code}</Typography>}
+                  {pr.code && <Typography variant="caption" sx={{ fontWeight: 800, color: utep.orangeText, display: "block" }}>{pr.code}</Typography>}
                   <Typography variant="body2" sx={{ fontWeight: 700, color: utep.navy }}>{pr.description}</Typography>
                   {pr.since && <Typography variant="caption" color="text.secondary">Since {pr.since}</Typography>}
                 </Box>

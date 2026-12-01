@@ -2,7 +2,7 @@ import uuid
 from datetime import date, datetime, timezone
 from typing import Any
 
-from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, ForeignKey, Integer, LargeBinary, String, Text, UniqueConstraint, func, text
+from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, LargeBinary, String, Text, UniqueConstraint, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -16,7 +16,7 @@ class Course(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "courses"
     __table_args__ = (
         UniqueConstraint("code", "term", name="uq_courses_code_term"),
-        CheckConstraint("track IS NULL OR track IN ('pharmacy', 'nursing')", name="ck_courses_track"),
+        CheckConstraint("track IS NULL OR track IN ('pharmacy', 'nursing', 'physical_therapy')", name="ck_courses_track"),
     )
 
     code: Mapped[str] = mapped_column(String(30))
@@ -112,6 +112,12 @@ class Patient(UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin, Base):
     labs: Mapped[list["LabResult"]] = relationship(cascade="all, delete-orphan", lazy="selectin")
     vitals: Mapped[list["Vital"]] = relationship(cascade="all, delete-orphan", lazy="selectin")
     lung_sounds: Mapped[list["LungSound"]] = relationship(cascade="all, delete-orphan", lazy="selectin")
+    immunizations: Mapped[list["Immunization"]] = relationship(
+        cascade="all, delete-orphan", lazy="selectin", order_by="Immunization.administered_on"
+    )
+    therapy_records: Mapped[list["TherapyRecord"]] = relationship(
+        cascade="all, delete-orphan", lazy="selectin", order_by="TherapyRecord.recorded_at"
+    )
     encounters: Mapped[list["Encounter"]] = relationship(
         cascade="all, delete-orphan",
         lazy="selectin",
@@ -121,6 +127,11 @@ class Patient(UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin, Base):
     @property
     def encounter(self) -> "Encounter | None":
         return current_encounter(self)
+
+    @property
+    def recorded_allergies(self) -> list["Allergy"]:
+        """Allergies in force: everything except rows marked entered in error."""
+        return [row for row in (self.allergies or []) if (row.status or "recorded") == "recorded"]
 
 
 class PatientIntake(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -173,6 +184,8 @@ class Allergy(UUIDPrimaryKeyMixin, Base):
     reaction: Mapped[str | None] = mapped_column(String(120))
     severity: Mapped[str | None] = mapped_column(String(20))
     category: Mapped[str] = mapped_column(String(20), default="medication", server_default="medication")
+    # Removing an allergy marks it entered in error, so the chart keeps what was recorded (B-15).
+    status: Mapped[str] = mapped_column(String(20), default="recorded", server_default="recorded")
 
 
 class Medication(UUIDPrimaryKeyMixin, Base):
@@ -195,6 +208,11 @@ class Medication(UUIDPrimaryKeyMixin, Base):
     compound_reason: Mapped[str | None] = mapped_column(Text)
     rxcui: Mapped[str | None] = mapped_column(String(20))
     generic_name: Mapped[str | None] = mapped_column(String(120))
+    # Medication reconciliation (pharmacy history): what the patient reports actually taking.
+    reconcile_status: Mapped[str | None] = mapped_column(String(30))
+    reconcile_note: Mapped[str | None] = mapped_column(Text)
+    reconciled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reconciled_by_name: Mapped[str | None] = mapped_column(String(120))
     brand_names: Mapped[list[Any]] = mapped_column(JSONB, default=list, server_default=text("'[]'::jsonb"))
     flags: Mapped[list[Any]] = mapped_column(JSONB, default=list, server_default=text("'[]'::jsonb"))
 
@@ -219,6 +237,7 @@ class LabResult(UUIDPrimaryKeyMixin, Base):
     reference_range: Mapped[str] = mapped_column(String(40))
     flag: Mapped[str | None] = mapped_column(String(2))
     collected_at: Mapped[date] = mapped_column(Date)
+    order_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("clinical_orders.id", ondelete="SET NULL"), index=True)
 
 
 class Vital(UUIDPrimaryKeyMixin, Base):
@@ -246,6 +265,55 @@ class LungSound(UUIDPrimaryKeyMixin, Base):
     status: Mapped[str] = mapped_column(String(20), default="recorded", server_default="recorded")
 
 
+class Immunization(UUIDPrimaryKeyMixin, Base):
+    __tablename__ = "immunizations"
+
+    patient_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("patients.id", ondelete="CASCADE"), index=True)
+    vaccine: Mapped[str] = mapped_column(String(120))
+    administered_on: Mapped[date | None] = mapped_column(Date)
+    dose: Mapped[str | None] = mapped_column(String(60))
+    notes: Mapped[str | None] = mapped_column(Text)
+    recorded_by_name: Mapped[str | None] = mapped_column(String(120))
+    status: Mapped[str] = mapped_column(String(20), default="recorded", server_default="recorded")
+
+
+THERAPY_KINDS = ("measure", "goal", "treatment", "plan")
+
+
+class TherapyRecord(UUIDPrimaryKeyMixin, Base):
+    """One row of the rehab flowsheet: a test or measure, a goal, a treatment given, or the plan of care.
+
+    Kind-specific fields live in ``details`` (goal: term, baseline, target, target_date, progress;
+    treatment: minutes, timed; plan: frequency, duration_weeks, prognosis, interventions).
+    """
+
+    __tablename__ = "therapy_records"
+    __table_args__ = (
+        CheckConstraint("kind IN ('measure', 'goal', 'treatment', 'plan')", name="ck_therapy_records_kind"),
+    )
+
+    patient_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("patients.id", ondelete="CASCADE"), index=True)
+    encounter_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("encounters.id", ondelete="SET NULL"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))
+    category: Mapped[str | None] = mapped_column(String(40))
+    label: Mapped[str] = mapped_column(String(200))
+    side: Mapped[str | None] = mapped_column(String(12))
+    value: Mapped[str | None] = mapped_column(String(120))
+    unit: Mapped[str | None] = mapped_column(String(40))
+    details: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default=text("'{}'::jsonb"))
+    notes: Mapped[str | None] = mapped_column(Text)
+    recorded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    recorded_by_name: Mapped[str | None] = mapped_column(String(120))
+    status: Mapped[str] = mapped_column(String(20), default="recorded", server_default="recorded")
+
+
+# Every child collection that makes up a chart. Loading, copying, snapshotting and resetting a chart all walk
+# this list, so a new collection is added here once instead of in each place.
+CHART_COLLECTIONS = (
+    "allergies", "medications", "problems", "labs", "vitals", "lung_sounds", "immunizations", "therapy_records", "encounters",
+)
+
+
 class Encounter(UUIDPrimaryKeyMixin, Base):
     __tablename__ = "encounters"
 
@@ -263,6 +331,17 @@ class Encounter(UUIDPrimaryKeyMixin, Base):
     checked_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     checked_in_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     checked_in_by_name: Mapped[str | None] = mapped_column(String(120))
+    # Rooming: the student confirms allergies and medications with the patient on this visit.
+    allergies_reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    allergies_reviewed_by_name: Mapped[str | None] = mapped_column(String(120))
+    meds_reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    meds_reviewed_by_name: Mapped[str | None] = mapped_column(String(120))
+
+    def clear_rooming_review(self) -> None:
+        self.allergies_reviewed_at = None
+        self.allergies_reviewed_by_name = None
+        self.meds_reviewed_at = None
+        self.meds_reviewed_by_name = None
 
 
 FINISHED_VISITS = {"Checked out", "Closed"}
@@ -381,6 +460,10 @@ class Appointment(UUIDPrimaryKeyMixin, Base):
     when: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     kind: Mapped[str] = mapped_column(String(120))
     with_whom: Mapped[str] = mapped_column(String(120))
+    status: Mapped[str] = mapped_column(String(20), default="scheduled", server_default="scheduled")
+    notes: Mapped[str | None] = mapped_column(Text)
+    created_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class CaseAnswerKey(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -407,9 +490,14 @@ class Referral(UUIDPrimaryKeyMixin, Base):
     urgency: Mapped[str] = mapped_column(String(20))
     created_by_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    status: Mapped[str] = mapped_column(String(20), default="sent", server_default="sent")
+    response_note: Mapped[str | None] = mapped_column(Text)
+    responded_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    responded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     to_discipline: Mapped["Discipline"] = relationship(lazy="selectin")
-    created_by: Mapped[User] = relationship(lazy="selectin")
+    created_by: Mapped[User] = relationship(foreign_keys=[created_by_id], lazy="selectin")
+    responded_by: Mapped[User | None] = relationship(foreign_keys=[responded_by_id], lazy="selectin")
 
 
 class SimulationAssignment(UUIDPrimaryKeyMixin, Base):
@@ -425,8 +513,10 @@ class SimulationAssignment(UUIDPrimaryKeyMixin, Base):
 
 class ChartSession(UUIDPrimaryKeyMixin, Base):
     __tablename__ = "chart_sessions"
+    __table_args__ = (Index("ix_chart_sessions_user_patient", "user_id", "patient_id"),)
 
-    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # user_id is the leading column of ix_chart_sessions_user_patient, so it needs no index of its own.
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     patient_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("patients.id", ondelete="CASCADE"), index=True)
     course_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("courses.id"), index=True)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -482,7 +572,7 @@ class ClinicalOrder(UUIDPrimaryKeyMixin, Base):
     __table_args__ = (
         CheckConstraint("kind IN ('lab', 'procedure')", name="ck_clinical_orders_kind"),
         CheckConstraint("priority IN ('routine', 'stat')", name="ck_clinical_orders_priority"),
-        CheckConstraint("status IN ('ordered', 'cancelled')", name="ck_clinical_orders_status"),
+        CheckConstraint("status IN ('ordered', 'resulted', 'cancelled')", name="ck_clinical_orders_status"),
     )
 
     patient_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("patients.id", ondelete="CASCADE"), index=True)
@@ -497,6 +587,8 @@ class ClinicalOrder(UUIDPrimaryKeyMixin, Base):
     ordered_by_name: Mapped[str] = mapped_column(String(120))
     ordered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    resulted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    resulted_by_name: Mapped[str | None] = mapped_column(String(120))
 
     ordered_by: Mapped[User] = relationship(foreign_keys=[ordered_by_id], lazy="selectin")
 
@@ -516,6 +608,7 @@ class SimLabRoom(UUIDPrimaryKeyMixin, Base):
     map_y: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     map_w: Mapped[int] = mapped_column(Integer, default=10, server_default="10")
     map_h: Mapped[int] = mapped_column(Integer, default=10, server_default="10")
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class SimLabAssignment(UUIDPrimaryKeyMixin, TimestampMixin, Base):

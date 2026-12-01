@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.clinical import (
+    CHART_COLLECTIONS,
     Allergy,
     Appointment,
     ChartSession,
@@ -158,7 +159,7 @@ async def start_simulation(
             bed=source.bed,
         )],
     )
-    for item in source.allergies:
+    for item in source.recorded_allergies:
         clone.allergies.append(
             Allergy(substance=item.substance, reaction=item.reaction, severity=item.severity, category=item.category)
         )
@@ -204,7 +205,7 @@ async def start_simulation(
     await db.flush()
     await db.refresh(
         clone,
-        attribute_names=["allergies", "medications", "problems", "labs", "vitals", "lung_sounds", "encounters"],
+        attribute_names=list(CHART_COLLECTIONS),
     )
     return clone
 

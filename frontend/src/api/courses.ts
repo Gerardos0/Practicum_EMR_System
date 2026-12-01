@@ -39,6 +39,13 @@ export async function uploadGradingGuide(courseId: string, file: File): Promise<
   return request<Course>(`/courses/${courseId}/grading-guide`, { method: "POST", formData });
 }
 
+export async function saveGradingGuide(
+  courseId: string,
+  criteria: { id?: string; label: string; detail: string; max_points: number | null }[],
+): Promise<Course> {
+  return request<Course>(`/courses/${courseId}/grading-guide`, { method: "PUT", json: { criteria } });
+}
+
 export function downloadGrades(courseId: string, role: string, caseKey: string): Promise<void> {
   return downloadFile(`/reports/courses/${courseId}/grades.xlsx`, "case-grades.xlsx", { role, case_key: caseKey });
 }

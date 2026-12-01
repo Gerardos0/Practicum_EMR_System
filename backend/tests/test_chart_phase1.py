@@ -220,6 +220,14 @@ async def test_allergy_reaction_medication_fields_and_roomed_status(client):
     assert row["adherence"] == "misses evening doses"
     assert row["accessCost"] == "copay is hard to afford"
 
+    # A newly assigned copy starts Scheduled (B-17); the student checks in before rooming.
+    checked_in = await client.patch(
+        f"/api/v1/patients/{chart['id']}/status",
+        headers=student,
+        params={"role": "student"},
+        json={"encounter": "Checked in"},
+    )
+    assert checked_in.status_code == 200, checked_in.text
     roomed = await client.patch(
         f"/api/v1/patients/{chart['id']}/status",
         headers=student,

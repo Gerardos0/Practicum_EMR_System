@@ -16,6 +16,7 @@ export interface SimLabRoom {
   mapH: number;
   softCapacity?: number | null;
   bedOptions: string[];
+  archivedAt?: string | null;
 }
 
 export interface SimLabAssignment {
@@ -86,4 +87,13 @@ export function assignmentSummary(row: SimLabAssignment): string {
   if (row.roleLabel) parts.push(row.roleLabel);
   if (row.timeBlock) parts.push(row.timeBlock);
   return parts.join(" · ");
+}
+
+/** Administrator: every Sim Center room, archived ones included. */
+export function listAllSimRooms(): Promise<SimLabRoom[]> {
+  return request<SimLabRoom[]>("/sim-lab/rooms");
+}
+
+export function setSimRoomArchived(roomId: string, archived: boolean): Promise<SimLabRoom> {
+  return request<SimLabRoom>(`/sim-lab/rooms/${roomId}/${archived ? "archive" : "restore"}`, { method: "POST" });
 }

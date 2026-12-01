@@ -15,6 +15,7 @@ from app.core.security import hash_password
 from app.db.session import AsyncSessionLocal, engine
 from app.models.audit import AuditEvent
 from app.models.clinical import (
+    CHART_COLLECTIONS,
     Allergy,
     Appointment,
     CaseAnswerKey,
@@ -188,12 +189,11 @@ async def _seed_courses_and_people(db, roles, disciplines, password: str | None)
         program_admin.roles.append(roles["admin"])
     pharmacy = disciplines["pharmacy"]
     therapy = disciplines["physical_therapy"]
-    nursing = disciplines["nursing"]
     await _member(db, daniel, phar, roles["student"], pharmacy)
     await _member(db, clarissa, phar, roles["student"], pharmacy)
     await _member(db, ana, phar, roles["student"], pharmacy)
     await _member(db, sam, phar, roles["student"], pharmacy)
-    await _member(db, luis, pt, roles["student"], nursing)
+    await _member(db, luis, pt, roles["student"], therapy)
     await _member(db, gerardo, phar, roles["instructor"], None)
     await _member(db, gerardo, pt, roles["instructor"], None)
     await _member(db, joe, phar, roles["instructor"], None)
@@ -602,7 +602,7 @@ async def _demo_case_work(db, maya, andre, ana, clarissa, luis, gerardo, pharmac
     for master in (maya, andre):
         await db.refresh(
             master,
-            attribute_names=["allergies", "medications", "problems", "labs", "vitals", "lung_sounds", "encounters"],
+            attribute_names=list(CHART_COLLECTIONS),
         )
 
     maya_ana = await _ensure_chart(db, "TR-CASE-MAYA-AR", lambda: _clone_case(db, maya, "TR-CASE-MAYA-AR", ana))
@@ -714,7 +714,7 @@ async def _demo_case_work(db, maya, andre, ana, clarissa, luis, gerardo, pharmac
     )
 
 
-_CHART_TREE = ("allergies", "medications", "problems", "labs", "vitals", "lung_sounds", "encounters")
+_CHART_TREE = CHART_COLLECTIONS
 
 
 async def _chart_snapshot(db, patient: Patient) -> dict:
@@ -774,7 +774,7 @@ async def _clone_case(db, source: Patient, mrn: str, owner: User) -> Patient:
             bed=source.bed,
         )],
     )
-    for item in source.allergies:
+    for item in source.recorded_allergies:
         chart.allergies.append(
             Allergy(substance=item.substance, reaction=item.reaction, severity=item.severity, category=item.category)
         )
@@ -1847,6 +1847,8 @@ def _andre(course: Course, author: User) -> Patient:
     )
     chart.past_medical_history = "No chronic illness. One prior episode of low back pain two years ago that resolved with rest."
     chart.created_by_id = author.id
+    # Fill from chart pulls the PT flowsheet (measures, treatment, goals) into the daily note.
+    chart.prefill_sections = ["chief_complaint", "vitals", "therapy", "diagnoses"]
     _fill_andre(chart)
     return chart
 
@@ -1905,8 +1907,7 @@ def _patient(**kwargs) -> Patient:
 
 async def _mixed_names(db, phar, pt, daniel, luis, gerardo, joe, pharmacy, therapy, hashed) -> None:
     role = await db.scalar(select(Role).where(Role.code == "student"))
-    nursing = await db.scalar(select(Discipline).where(Discipline.code == "nursing"))
-    clinic = nursing or therapy
+    clinic = therapy  # PHYT 6310 is a physical therapy course.
     roster = [
         ("peter.parker@miners.utep.edu", "Peter", "Parker", "800701001", "1001", phar, pharmacy),
         ("wanda.maximoff@miners.utep.edu", "Wanda", "Maximoff", "800701002", "1002", phar, pharmacy),
@@ -2058,6 +2059,25 @@ async def _deactivate_demo(db, student: User, course: Course, role: Role, actor:
     membership.deactivated_by_id = actor.id
 
 
+async def _ensure_fresh_pt_visit(db, andre: Patient, pt: Course, gerardo: User) -> None:
+    """A PT student with an untouched copy of the Andre Brooks case, ready to run a visit from check-in.
+
+    Luis's copy is a finished demo for review; this one starts scheduled, like a newly assigned case.
+    """
+    from app.services.charts import assign_case
+
+    bucky = await _user_by_email(db, "bucky.barnes@miners.utep.edu")
+    if bucky is None:
+        return
+    has_copy = await db.scalar(
+        select(Patient.id).where(
+            Patient.owner_id == bucky.id, Patient.case_key == andre.case_key, Patient.deleted_at.is_(None),
+        )
+    )
+    if has_copy is None:
+        await assign_case(db, source=andre, owner=bucky, actor=gerardo, role="instructor", course_id=pt.id, ip=None)
+
+
 async def _user_by_email(db, email: str) -> User | None:
     return await db.scalar(select(User).where(User.email == email))
 
@@ -2085,10 +2105,14 @@ async def ensure_live_demo() -> None:
         already = await db.scalar(select(Patient.id).where(Patient.mrn == "CASE-10001"))
         maya = await _ensure_chart(db, "CASE-10001", lambda: _maya(phar, gerardo))
         andre = await _ensure_chart(db, "CASE-10002", lambda: _andre(pt, gerardo))
+        if not andre.prefill_sections:
+            # Older databases: let Fill from chart pull the PT flowsheet into the daily note.
+            andre.prefill_sections = ["chief_complaint", "vitals", "therapy", "diagnoses"]
         await _ensure_answer_key(db, maya, gerardo, _maya_key())
         await _ensure_answer_key(db, andre, gerardo, _andre_key())
         await db.flush()
         await _demo_case_work(db, maya, andre, ana, clarissa, luis, gerardo, pharmacy, therapy)
+        await _ensure_fresh_pt_visit(db, andre, pt, gerardo)
         if already is None:
             await _deactivate_demo(db, scott, phar, student, gerardo)
         await db.commit()
@@ -2131,6 +2155,8 @@ def main() -> None:
             raise SystemExit("Passwords don't match.")
     async def _run() -> None:
         await seed(args.admin_email, password)
+        # The sample cases (Maya Chen, Andre Brooks) and their assigned copies. Production startup runs this too.
+        await ensure_live_demo()
         await engine.dispose()
 
     asyncio.run(_run())

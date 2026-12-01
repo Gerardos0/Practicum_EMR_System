@@ -1,8 +1,9 @@
 import { useState } from "react";
 import {
-  Box, FormControlLabel, LinearProgress, MenuItem, Paper, Switch, TextField, Typography,
+  Box, Button, FormControlLabel, LinearProgress, MenuItem, Paper, Switch, TextField, Typography,
 } from "@mui/material";
-import { listAudit } from "../../api/audit";
+import { AUDIT_PAGE_SIZE, listAudit } from "../../api/audit";
+import type { AuditEntry } from "../../types";
 import { listCoursesForUser } from "../../api/courses";
 import { formatDateTime } from "../../utils/format";
 import { useAsync } from "../../utils/useAsync";
@@ -25,8 +26,26 @@ export default function AuditLogPage() {
     () => (adminView || courseId ? listAudit(courseId, activeRole) : Promise.resolve([])),
     [courseId, activeRole, adminView],
   );
-  const data = audit.data ?? [];
-  const loading = audit.loading;
+  // Older pages appended by "Load older"; reset whenever the first page reloads.
+  const [older, setOlder] = useState<{ key: string; rows: AuditEntry[]; done: boolean }>({ key: "", rows: [], done: false });
+  const pageKey = `${courseId ?? ""}|${activeRole}|${audit.data?.[0]?.id ?? ""}`;
+  const extra = older.key === pageKey ? older : { key: pageKey, rows: [], done: false };
+  const data = [...(audit.data ?? []), ...extra.rows];
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const hasMore = !extra.done && (extra.rows.length ? extra.rows.length % AUDIT_PAGE_SIZE === 0 : (audit.data?.length ?? 0) === AUDIT_PAGE_SIZE);
+  const loading = audit.loading || loadingOlder;
+
+  const loadOlder = async () => {
+    const last = data[data.length - 1];
+    if (!last) return;
+    setLoadingOlder(true);
+    try {
+      const page = await listAudit(courseId, activeRole, undefined, last.id);
+      setOlder({ key: pageKey, rows: [...extra.rows, ...page], done: page.length < AUDIT_PAGE_SIZE });
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
   const [q, setQ] = useState("");
   const [deniedOnly, setDeniedOnly] = useState(false);
 
@@ -85,6 +104,12 @@ export default function AuditLogPage() {
           </Box>
         )}
       </Paper>
+      <Box sx={{ display: "flex", alignItems: "center", gap: 2, mt: 1.5 }}>
+        <Typography variant="caption" color="text.secondary" role="status">
+          Showing the newest {data.length} entr{data.length === 1 ? "y" : "ies"}{hasMore ? "" : ", all there are"}.
+        </Typography>
+        {hasMore && <Button size="small" variant="outlined" disabled={loadingOlder} onClick={loadOlder}>Load older</Button>}
+      </Box>
     </Box>
   );
 }

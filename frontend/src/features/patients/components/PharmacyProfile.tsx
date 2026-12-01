@@ -86,7 +86,7 @@ export default function PharmacyProfile({ patient: p, compact, onChange, onEditS
                         <Button size="small" color="error" onClick={async () => {
                           try { onChange?.(await removeAllergy(activeRole, p.id, item.id!)); }
                           catch (e) { setError((e as Error).message); }
-                        }}>Remove</Button>
+                        }} aria-label={`Mark ${item.substance} entered in error`}>Entered in error</Button>
                       )}
                     </TableCell>
                   )}

@@ -59,51 +59,50 @@ async def test_me_returns_frontend_role_shape(client):
     headers, body = await login(client, "daniel.reyes@miners.utep.edu")
     assert body["mustChangePassword"] is False
     roles = body["user"]["roles"]
-    assert roles == [{"role": "student", "discipline": "pharmacy", "courseIds": roles[0]["courseIds"]}]
+    assert roles == [{
+        "role": "student", "discipline": "pharmacy", "courseIds": roles[0]["courseIds"],
+        "permissions": ["encounter:advance", "note:author", "referral:create"],
+    }]
     me = await client.get("/api/v1/auth/me", headers=headers)
     assert me.status_code == 200
     assert me.json()["fullName"] == "Daniel Reyes"
 
 
 @pytest.mark.asyncio
-async def test_student_can_review_another_students_chart_but_not_edit_it(client):
+async def test_student_cannot_list_open_or_change_another_students_graded_chart(client):
     headers, _ = await login(client, "daniel.reyes@miners.utep.edu")
     course = await course_id(client, headers, "PHAR 5320")
     listed = await client.get("/api/v1/patients", headers=headers, params={"course_id": course, "role": "student"})
     mrns = {row["patient"]["mrn"] for row in listed.json()}
-    assert "TR-20001" in mrns
-    assert "TR-10057-ST" in mrns
+    assert "TR-20001" in mrns  # shared practice chart stays open to the class
+    assert "TR-10057-ST" not in mrns  # Sam's graded copy is private
 
     instructor, _ = await login(client, "gerardo.sillas@utep.edu")
     sam = await patient_by_mrn(client, instructor, course, "instructor", "TR-10057-ST")
     viewed = await client.get(f"/api/v1/patients/{sam['id']}", headers=headers, params={"role": "student"})
-    assert viewed.status_code == 200, viewed.text
-    assert viewed.json()["lastName"]
+    assert viewed.status_code == 403
+    notes = await client.get(f"/api/v1/patients/{sam['id']}/notes", headers=headers, params={"role": "student"})
+    assert notes.status_code == 403
 
-    edited = await client.post(
-        f"/api/v1/patients/{sam['id']}/allergies",
-        headers=headers,
-        params={"role": "student"},
-        json={"substance": "Peanuts", "category": "food", "reaction": "hives"},
-    )
-    assert edited.status_code == 403
-    assert "assigned" in edited.json()["detail"].lower()
-
-    status_change = await client.patch(
-        f"/api/v1/patients/{sam['id']}/status",
-        headers=headers,
-        params={"role": "student"},
-        json={"encounter": "Roomed"},
-    )
-    assert status_change.status_code == 403
-
-    note = await client.post(
-        f"/api/v1/patients/{sam['id']}/notes",
-        headers=headers,
-        params={"role": "student"},
-        json={"templateId": "pharmacy_mtm", "discipline": "pharmacy"},
-    )
-    assert note.status_code == 403
+    medication_id = sam["medications"][0]["id"]
+    writes = [
+        ("post", "allergies", {"substance": "Peanuts", "category": "food", "reaction": "hives"}),
+        ("post", "vitals", {"label": "BP", "value": "120/80"}),
+        ("post", "lung-sounds", {"location": "RUL", "finding": "clear"}),
+        ("post", "labs", {"name": "BMP", "value": "1", "unit": "x", "referenceRange": "1", "collectedAt": "2026-10-01"}),
+        ("post", "medications", {"name": "Aspirin", "dose": "81 mg", "route": "PO", "frequency": "daily"}),
+        ("post", "medication-orders", {"medicationId": medication_id}),
+        ("patch", "status", {"encounter": "Roomed"}),
+        ("post", "encounters", None),
+        ("post", "notes", {"templateId": "pharmacy_mtm", "discipline": "pharmacy"}),
+        ("post", "referrals", {"toDiscipline": "physical_therapy", "reason": "gait", "urgency": "routine"}),
+    ]
+    for method, path, body in writes:
+        kwargs = {"headers": headers, "params": {"role": "student"}}
+        if body is not None:
+            kwargs["json"] = body
+        response = await getattr(client, method)(f"/api/v1/patients/{sam['id']}/{path}", **kwargs)
+        assert response.status_code == 403, (path, response.status_code, response.text)
 
 
 @pytest.mark.asyncio

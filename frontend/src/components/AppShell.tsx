@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Box } from "@mui/material";
+import { Suspense, useState } from "react";
+import { Box, LinearProgress } from "@mui/material";
 import { Outlet, useLocation } from "react-router-dom";
 import { utep } from "../theme/tokens";
 import AppHeader from "./AppHeader";
@@ -40,7 +40,9 @@ export default function AppShell() {
             }}
           >
             {!visitMode && <LabAssignmentStrip />}
-            <Outlet />
+            <Suspense fallback={<LinearProgress aria-label="Loading page" />}>
+              <Outlet />
+            </Suspense>
           </Box>
         </Box>
       </Box>

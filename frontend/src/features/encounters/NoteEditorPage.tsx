@@ -40,7 +40,9 @@ export default function NoteEditorPage() {
   const [search] = useSearchParams();
   const location = useLocation();
   const visitMode = location.pathname.startsWith("/simulations/");
-  const chartPath = visitMode ? `/simulations/${patientId}` : `/patients/${patientId}`;
+  // Opened from the visit workspace: keep the student on that path (back link, redirects, after signing).
+  const fromVisit = !visitMode && new URLSearchParams(location.search).get("from") === "visit";
+  const chartPath = visitMode ? `/simulations/${patientId}` : fromVisit ? `/patients/${patientId}/visit?step=sign` : `/patients/${patientId}`;
   const draftKind = search.get("kind") === "clarification" ? "clarification" : "visit";
   const navigate = useNavigate();
   const { user, activeRole, discipline, courseId } = useSession();
@@ -111,7 +113,7 @@ export default function NoteEditorPage() {
             );
             const n = existing ?? (await createDraft(discipline ?? "pharmacy", p, defaultTemplateFor(discipline), activeRole, draftKind));
             if (!alive) return;
-            navigate(`${visitMode ? `/simulations/${patientId}` : `/patients/${patientId}`}/notes/${n.id}`, { replace: true });
+            navigate(`${visitMode ? `/simulations/${patientId}` : `/patients/${patientId}`}/notes/${n.id}${fromVisit ? "?from=visit" : ""}`, { replace: true });
           } finally {
             creatingDraftKeys.delete(key);
           }
@@ -225,6 +227,8 @@ export default function NoteEditorPage() {
       savedSeq.current = changeSeq.current;
       if (visitMode && signed.mode === "simulation") {
         navigate(`/simulations/${patientId}`, { replace: true });
+      } else if (fromVisit) {
+        navigate(chartPath, { replace: true });
       }
     } catch (e) {
       setError((e as Error).message);
@@ -253,7 +257,7 @@ export default function NoteEditorPage() {
 
   return (
     <Stack spacing={2}>
-      <BackLink to={chartPath} label={visitMode ? "Return to visit" : "Return to chart"} />
+      <BackLink to={chartPath} label={visitMode || fromVisit ? "Return to visit" : "Return to chart"} />
 
       <PatientBanner patient={patient} compact />
 
@@ -482,12 +486,14 @@ export default function NoteEditorPage() {
             ))}
           </Stack>
 
-          {!isSimulation && (note.status === "signed" || note.status === "cosigned" || (note.status === "returned" && note.bodyLocked)) && (
+          {!isSimulation && (note.status === "signed" || note.status === "cosigned" || note.addenda.length > 0) && (
             <>
               <Divider sx={{ my: 3 }} />
               <Addenda
                 items={note.addenda}
-                onAdd={note.authorId === user.id ? async (body) => hydrate(await addAddendum(note.id, body, activeRole)) : undefined}
+                onAdd={note.authorId === user.id && (note.status === "signed" || note.status === "cosigned")
+                  ? async (body) => hydrate(await addAddendum(note.id, body, activeRole))
+                  : undefined}
               />
             </>
           )}

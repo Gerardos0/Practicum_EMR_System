@@ -4,6 +4,7 @@ from typing import Literal
 
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
+from app.core.password_policy import password_problem
 from app.schemas.common import APIModel
 from app.services.portal_accounts import USERNAME_RE, normalize_code
 
@@ -13,6 +14,13 @@ class PatientEmailSignupIn(APIModel):
 
     email: str = Field(min_length=3, max_length=120)
     password: str = Field(min_length=10, max_length=128)
+
+    @model_validator(mode="after")
+    def strong_password(self):
+        problem = password_problem(self.password, email=self.email)
+        if problem:
+            raise ValueError(problem)
+        return self
 
     @field_validator("email")
     @classmethod
@@ -29,6 +37,13 @@ class PatientSignupIn(APIModel):
     code: str = Field(min_length=8, max_length=16)
     username: str = Field(min_length=4, max_length=30)
     password: str = Field(min_length=10, max_length=128)
+
+    @model_validator(mode="after")
+    def strong_password(self):
+        problem = password_problem(self.password, email=self.username)
+        if problem:
+            raise ValueError(problem)
+        return self
 
     @field_validator("code")
     @classmethod

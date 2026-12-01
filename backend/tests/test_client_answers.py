@@ -19,14 +19,14 @@ def test_cpt_list_has_no_prices_and_includes_office_codes():
     assert not ({row["code"] for row in search_cpt("")} & set(DELETED_CPT_CODES))
 
 
-def test_lexicomp_is_unconfigured_without_a_url(monkeypatch):
+def test_lexicomp_links_to_the_library_without_an_api(monkeypatch):
     monkeypatch.setattr("app.services.reference_data.settings.LEXICOMP_URL", None)
     monkeypatch.setattr("app.services.reference_data.settings.LEXICOMP_API_URL", None)
     monkeypatch.setattr("app.services.reference_data.settings.LEXICOMP_API_KEY", None)
     status = lexicomp_status()
     assert status["configured"] is False
-    assert status["url"] is None
-    assert status["detail"] == "The interaction check is unavailable."
+    assert status["url"] == "https://online.lexi.com"
+    assert "teaching set" in status["detail"]
 
 
 def test_word_rubric_becomes_criteria():

@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, status
@@ -15,6 +15,8 @@ from app.services.auth import get_user_by_id, is_usable, permission_codes
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.API_V1_PREFIX}/auth/login")
 
 DbSession = Annotated[AsyncSession, Depends(get_db)]
+
+_ACTIVITY_WRITE_INTERVAL = timedelta(seconds=60)
 
 
 async def get_current_user_allow_password_change(
@@ -38,8 +40,13 @@ async def get_current_user_allow_password_change(
     user = await get_user_by_id(db, user_id)
     if user is None or not is_usable(user):
         raise unauthorized
-    # Touch activity so /auth/refresh can enforce idle logout (SEC-03).
-    user.last_activity_at = datetime.now(timezone.utc)
+    # Touch activity so /auth/refresh can enforce idle logout (SEC-03). Save it here,
+    # at most once a minute, so read-only requests count as activity too.
+    now = datetime.now(timezone.utc)
+    previous = user.last_activity_at
+    user.last_activity_at = now
+    if previous is None or now - previous > _ACTIVITY_WRITE_INTERVAL:
+        await db.commit()
     # ADM-05: the access token's role claim is the session acting role for this request.
     token_role = payload.get("role")
     if isinstance(token_role, str) and token_role:

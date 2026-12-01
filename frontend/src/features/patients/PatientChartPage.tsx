@@ -14,7 +14,6 @@ import { usePageHeading } from "../../components/usePageHeading";
 import BackLink from "../../components/BackLink";
 import PatientBanner from "./components/PatientBanner";
 import PharmacyProfile from "./components/PharmacyProfile";
-import { usePharmacyCourse } from "./usePharmacyCourse";
 import StatusDialog from "./components/StatusDialog";
 import SummaryTab from "./components/SummaryTab";
 import NotesList from "../encounters/components/NotesList";
@@ -25,10 +24,15 @@ import SchedulingTab from "../scheduling/SchedulingTab";
 import { simulationNoteAction } from "./simulation";
 import ChartActivity from "./components/ChartActivity";
 import VisitsTab from "./components/VisitsTab";
+import VisitProgressStrip from "../visit/VisitProgressStrip";
+import { useChartTrack } from "../discipline/track";
+import { TherapyFlowsheet } from "../therapy/TherapyPanels";
+import { currentVisit } from "../visit/officeVisit";
 
 const TABS = [
   { id: "summary", label: "Overview" },
   { id: "visits", label: "Visits" },
+  { id: "rehab", label: "Rehab flowsheet" },
   { id: "labs", label: "Labs" },
   { id: "enter-orders", label: "Enter orders" },
   { id: "edit-orders", label: "Edit orders" },
@@ -45,10 +49,15 @@ export default function PatientChartPage() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const { user, activeRole } = useSession();
-  const pharmacy = usePharmacyCourse();
-  const orderTabs = pharmacy ? [] : ["enter-orders", "edit-orders"];
+  const track = useChartTrack();
+  const pharmacy = track === "pharmacy";
+  // Each course's chart shows the sections its discipline works in.
+  const hiddenTabs = [
+    ...(pharmacy ? [] : ["enter-orders", "edit-orders"]),
+    ...(track === "physical_therapy" ? [] : ["rehab"]),
+  ];
   const requested = params.get("tab") === "orders" ? "enter-orders" : params.get("tab");
-  const visibleTabs = TABS.filter((item) => (item.id !== "activity" || activeRole === "admin") && !orderTabs.includes(item.id));
+  const visibleTabs = TABS.filter((item) => (item.id !== "activity" || activeRole === "admin") && !hiddenTabs.includes(item.id));
   const tab = (visibleTabs.find((item) => item.id === requested)?.id ?? "summary") as TabId;
   const [statusOpen, setStatusOpen] = useState(false);
 
@@ -133,6 +142,8 @@ export default function PatientChartPage() {
         />
       )}
 
+      {p.mode !== "simulation" && <VisitProgressStrip patient={p} notes={notes.data ?? []} ordersEnabled={pharmacy} track={track} />}
+
       <Tabs
         value={tab}
         onChange={(_, next: TabId) => setParams({ tab: next }, { replace: true })}
@@ -187,6 +198,7 @@ export default function PatientChartPage() {
         )}
         {tab === "medications" && <MedicationsTab patient={p} onChange={patient.setData} />}
         {tab === "labs" && <LabsTab patient={p} onChange={patient.setData} />}
+        {tab === "rehab" && <TherapyFlowsheet patient={p} visit={currentVisit(p)} onChange={patient.setData} />}
         {tab === "enter-orders" && pharmacy && <EnterOrders patient={p} />}
         {tab === "edit-orders" && pharmacy && <EditOrders patient={p} />}
         {tab === "appointments" && <SchedulingTab patient={p} section="appointments" />}
