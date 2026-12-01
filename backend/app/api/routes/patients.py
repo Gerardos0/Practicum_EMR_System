@@ -590,7 +590,14 @@ async def post_vital(patient_id: uuid.UUID, body: VitalWrite, db: DbSession, use
     patient = await _open_chart(patient_id, db, user, request, role)
     await add_vital(db, patient, user, role, body.model_dump(), _ip(request))
     await db.commit()
-    return patient_out(await load_patient(db, patient.id), owner_name=owner_name_for(patient, role), viewer_role=role)
+    refreshed = await load_patient(db, patient.id)
+    station = await station_for(db, refreshed.id, user.id) if refreshed.mode == "simulation" else None
+    return patient_out(
+        refreshed,
+        owner_name=owner_name_for(patient, role),
+        viewer_role=role,
+        viewer_station=station,
+    )
 
 
 @router.post("/{patient_id}/vitals/{vital_id}/entered-in-error", response_model=PatientOut, response_model_exclude_none=True)
@@ -615,7 +622,14 @@ async def post_lung_sound(
     patient = await _open_chart(patient_id, db, user, request, role)
     await add_lung_sound(db, patient, user, role, body.model_dump(), _ip(request))
     await db.commit()
-    return patient_out(await load_patient(db, patient.id), owner_name=owner_name_for(patient, role), viewer_role=role)
+    refreshed = await load_patient(db, patient.id)
+    station = await station_for(db, refreshed.id, user.id) if refreshed.mode == "simulation" else None
+    return patient_out(
+        refreshed,
+        owner_name=owner_name_for(patient, role),
+        viewer_role=role,
+        viewer_station=station,
+    )
 
 
 @router.post("/{patient_id}/lung-sounds/{lung_sound_id}/entered-in-error", response_model=PatientOut, response_model_exclude_none=True)

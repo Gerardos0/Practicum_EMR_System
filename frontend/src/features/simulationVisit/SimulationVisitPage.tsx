@@ -10,7 +10,7 @@ import { useAsync } from "../../utils/useAsync";
 import PageError from "../../components/PageError";
 import { usePageHeading } from "../../components/usePageHeading";
 import PatientBanner from "../patients/components/PatientBanner";
-import { resolveVisitProgress } from "../patients/simulation";
+import { resolveVisitProgress, type VisitStepId } from "../patients/simulation";
 import { utep } from "../../theme/tokens";
 import VisitHeader from "./VisitHeader";
 import VisitStepper from "./VisitStepper";
@@ -20,8 +20,8 @@ export default function SimulationVisitPage() {
   const { patientId = "" } = useParams();
   const navigate = useNavigate();
   const { user, activeRole } = useSession();
-  const [vitalsConfirmed, setVitalsConfirmed] = useState(false);
-  const [chartChecked, setChartChecked] = useState(false);
+  // Panel stage is local only — unlocking the visit note must not skip the vitals form.
+  const [panelStage, setPanelStage] = useState<VisitStepId>("vitals");
 
   const patient = useAsync(() => getPatient(activeRole, patientId), [patientId, activeRole]);
   const notes = useAsync(() => listNotesForPatient(activeRole, patientId), [patientId, activeRole]);
@@ -59,14 +59,29 @@ export default function SimulationVisitPage() {
 
   const progress = useMemo(() => {
     if (!p) return null;
-    return resolveVisitProgress(p, notes.data ?? [], user.id, { vitalsConfirmed, chartChecked });
-  }, [p, notes.data, user.id, vitalsConfirmed, chartChecked]);
+    return resolveVisitProgress(p, notes.data ?? [], user.id, {
+      vitalsConfirmed: panelStage !== "vitals",
+      chartChecked: panelStage === "document" || panelStage === "submit",
+    });
+  }, [p, notes.data, user.id, panelStage]);
 
   useEffect(() => {
     if (p && p.mode !== "simulation") {
       navigate(`/patients/${p.id}`, { replace: true });
     }
   }, [p, navigate]);
+
+  // Only jump forward for note/submit states — never because vitals unlocked.
+  useEffect(() => {
+    if (!progress) return;
+    if (progress.closed || progress.waitingOnInstructor) {
+      setPanelStage("submit");
+      return;
+    }
+    if (progress.current === "document" || progress.current === "submit") {
+      setPanelStage((prev) => (prev === "vitals" || prev === "chart" ? prev : progress.current));
+    }
+  }, [progress]);
 
   if (patient.error) return <PageError error={patient.error} />;
   if (!p || !progress) return <LinearProgress aria-label="Loading simulation visit" />;
@@ -85,24 +100,52 @@ export default function SimulationVisitPage() {
 
   const chartable = canChartPatient(activeRole, p, user.id);
   const canVitals = canEditSection(activeRole, p, "vitals", user.id);
-  const cta = progress.cta;
-  const ctaEnabled = Boolean(cta && (cta.href || cta.action));
+  const vitalsUnlocked = (p.simulationPhase ?? "waiting_vitals") !== "waiting_vitals";
+  const panelStep: VisitStepId =
+    progress.closed || progress.waitingOnInstructor
+      ? progress.current
+      : panelStage === "vitals" || panelStage === "chart"
+        ? panelStage
+        : progress.current;
+
+  let cta: { label: string; href?: string; action?: "mark-vitals" | "mark-chart" | "go-href" } | null = null;
+  if (progress.closed) {
+    const href = progress.cta?.href;
+    cta = href ? { label: progress.cta?.label ?? "Visit closed", href, action: "go-href" } : { label: "Visit closed" };
+  } else if (progress.waitingOnInstructor) {
+    cta = { label: "Waiting for instructor sign-off" };
+  } else if (panelStep === "vitals") {
+    cta = vitalsUnlocked
+      ? { label: "Continue to chart review", action: "mark-vitals" }
+      : { label: "Add a vital below to continue" };
+  } else if (panelStep === "chart") {
+    cta = { label: "Continue to documentation", action: "mark-chart" };
+  } else if (progress.cta?.href) {
+    cta = { label: progress.cta.label, href: progress.cta.href, action: "go-href" };
+  } else if (progress.cta) {
+    cta = { label: progress.cta.label };
+  }
+  const ctaEnabled = Boolean(cta && (cta.href || cta.action === "mark-vitals" || cta.action === "mark-chart" || cta.action === "go-href"));
 
   const runCta = () => {
     if (!cta) return;
     if (cta.action === "mark-vitals") {
-      setVitalsConfirmed(true);
+      setPanelStage("chart");
       return;
     }
     if (cta.action === "mark-chart") {
-      setChartChecked(true);
+      setPanelStage("document");
       return;
     }
     if (cta.href) navigate(cta.href);
   };
 
   const onPatientChange = (next: typeof p) => {
-    patient.setData(next);
+    // Chart-edit responses omit viewerStation; keep the assignment so the nurse is not kicked out mid-vitals.
+    patient.setData({
+      ...next,
+      viewerStation: next.viewerStation ?? p.viewerStation,
+    });
     notes.reload();
   };
 
@@ -121,9 +164,11 @@ export default function SimulationVisitPage() {
           }}
         >
           <VisitStepper steps={progress.steps} />
-          {progress.current === "vitals" && canVitals && (
+          {panelStep === "vitals" && canVitals && (
             <Alert severity="info">
-              Review the patient below, then add at least one vital (BP is typical). That unlocks the visit note.
+              {vitalsUnlocked
+                ? "Vitals unlocked the visit note. Add any remaining vitals or lung sounds, then continue."
+                : "Review the patient below, then add at least one vital (BP is typical). That unlocks the visit note."}
             </Alert>
           )}
           {progress.waitingOnInstructor && (
@@ -142,7 +187,8 @@ export default function SimulationVisitPage() {
         </Box>
 
         <VisitPanels
-          step={progress.current}
+          step={panelStep}
+          closed={progress.closed}
           patient={p}
           onChange={onPatientChange}
         />
@@ -159,7 +205,9 @@ export default function SimulationVisitPage() {
           }}
         >
           <Typography variant="body2" color="text.secondary" sx={{ flex: 1, minWidth: 180 }}>
-            Next: {progress.steps.find((step) => step.current)?.label ?? "Finish visit"}
+            {panelStep === "vitals"
+              ? (vitalsUnlocked ? "Stay here to add more vitals, then continue." : "Record vitals to unlock the visit note.")
+              : `Next: ${progress.steps.find((step) => step.id === panelStep)?.label ?? "Finish visit"}`}
           </Typography>
           <Button
             variant="contained"
