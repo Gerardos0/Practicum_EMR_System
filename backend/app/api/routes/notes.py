@@ -21,6 +21,7 @@ from app.schemas.clinical import (
     NoteOut,
     SuggestIn,
     QueueItemOut,
+    MyGradeOut,
     SignRequest,
 )
 from app.services.access import ensure_course_open, may_read_note, memberships_for, require_course
@@ -462,3 +463,75 @@ async def dose_check_note(
         "blocked": mode == "block",
         "needs_acknowledgement": mode == "acknowledge" and missing,
     }
+
+
+GRADED_STATUSES = ("pending_review", "returned", "cosigned")
+
+
+@router.get("/my-grades", response_model=list[MyGradeOut], response_model_exclude_none=True)
+async def my_grades(
+    db: DbSession,
+    user: CurrentUser,
+    course_id: Annotated[uuid.UUID, Query()],
+    role: Annotated[str, Query()] = "student",
+):
+    """The signed-in student's submitted notes in this course, with feedback.
+
+    Rubric scores are released only after the instructor co-signs the note, so a
+    half-graded note never shows a score.
+    """
+    from app.services.cases import grading_guide_for
+
+    rows = await memberships_for(db, user.id)
+    require_course(role, course_id, user, rows)
+    notes = (
+        await db.scalars(
+            select(ClinicalNote)
+            .join(Patient, Patient.id == ClinicalNote.patient_id)
+            .where(
+                ClinicalNote.author_id == user.id,
+                ClinicalNote.archived.is_(False),
+                ClinicalNote.status.in_(GRADED_STATUSES),
+                ClinicalNote.mode.in_(("assessment", "simulation")),
+                Patient.course_id == course_id,
+                Patient.deleted_at.is_(None),
+            )
+            .options(selectinload(ClinicalNote.discipline))
+            .order_by(ClinicalNote.updated_at.desc())
+        )
+    ).all()
+    items = []
+    for note in notes:
+        patient = await load_patient(db, note.patient_id)
+        released = note.status == "cosigned"
+        item = {
+            "note": note_out(await _reload(db, note), include_scores=False),
+            "patient_name": f"{patient.last_name}, {patient.first_name}",
+            "patient_mrn": patient.mrn,
+            "released": released,
+            "criteria": [],
+        }
+        scores = note.rubric_scores or {}
+        if released and scores.get("criteria"):
+            guide = await grading_guide_for(db, patient)
+            labels = {str(c.get("id")): c.get("label") or str(c.get("id")) for c in guide.get("criteria", [])}
+            maxes = {str(c.get("id")): c.get("max_points") for c in guide.get("criteria", [])}
+            criteria = []
+            for row in scores["criteria"]:
+                cid = str(row.get("id"))
+                criteria.append({
+                    "id": cid,
+                    "label": labels.get(cid, cid),
+                    "score": row.get("score"),
+                    "max_points": row.get("max_points") if row.get("max_points") is not None else maxes.get(cid),
+                    "feedback": row.get("feedback") or "",
+                })
+            scored = [c for c in criteria if c["score"] is not None]
+            item["criteria"] = criteria
+            item["total"] = sum(float(c["score"]) for c in scored) if scored else None
+            with_max = [c for c in criteria if c["max_points"] is not None]
+            item["max_total"] = sum(float(c["max_points"]) for c in with_max) if with_max else None
+        if released:
+            item["overall_feedback"] = scores.get("overall_feedback") or None
+        items.append(item)
+    return items

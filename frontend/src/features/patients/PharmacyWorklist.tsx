@@ -20,9 +20,9 @@ interface Props {
   hasSimulation?: boolean;
 }
 
-type BoardList = "mine" | "checked" | "room" | "waiting";
+type BoardList = "mine" | "all" | "checked" | "room" | "waiting";
 
-const LISTS: BoardList[] = ["mine", "waiting", "checked", "room"];
+const LISTS: BoardList[] = ["mine", "all", "waiting", "checked", "room"];
 
 function parseList(value: string | null): BoardList | undefined {
   return LISTS.find((id) => id === value);
@@ -54,6 +54,13 @@ export default function PharmacyWorklist({ rows, query, onAssign, onReset, onUna
       emptyBody: isStudent ? "Your instructor will assign charts here." : "Assign a case to put a student copy on this list.",
     },
     {
+      id: "all",
+      label: "All",
+      rows: [...rows].sort(byPatientName),
+      emptyTitle: "No charts in this course yet",
+      emptyBody: "Practice, assigned and simulation charts all show here. Simulation charts are marked in red.",
+    },
+    {
       id: "waiting",
       label: "Sim waiting room",
       rows: waiting,
@@ -77,7 +84,7 @@ export default function PharmacyWorklist({ rows, query, onAssign, onReset, onUna
   ];
   // Check-in, waiting room and rooming belong to simulation only. Class work never shows them.
   const showClinic = hasSimulation ?? rows.some((row) => row.patient.mode === "simulation");
-  const lists = showClinic ? allLists : allLists.filter((list) => list.id === "mine");
+  const lists = showClinic ? allLists : allLists.filter((list) => list.id === "mine" || list.id === "all");
   const current = lists.find((list) => list.id === active) ?? lists[0];
   const selected = current.rows.find((row) => row.patient.id === picked) ?? current.rows[0];
 
