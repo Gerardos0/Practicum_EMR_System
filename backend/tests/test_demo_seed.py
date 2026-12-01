@@ -115,3 +115,23 @@ async def test_review_queue_has_no_one_line_filler(db_session):
     assert rows
     filler = {"Follow-up from last week.", "Student plan is too thin.", "Pain with the activity that brought them in.", "Still limited."}
     assert [mrn for mrn, content in rows if set((content or {}).values()) & filler] == []
+
+
+@pytest.mark.asyncio
+async def test_startup_renames_placeholder_records_from_older_seeds(db_session):
+    from app.scripts.seed import _legacy_cleanup
+
+    student = await db_session.scalar(select(User).where(User.email == "mateo.flores@miners.utep.edu"))
+    student.email, student.first_name, student.last_name = "peter.parker@miners.utep.edu", "Peter", "Parker"
+    chart = await db_session.scalar(select(Patient).where(Patient.mrn == "TR-10057-DR"))
+    chart.first_name, chart.last_name = "Albert", "Einstein"
+    rosa = await db_session.scalar(select(Patient).where(Patient.mrn == "TR-20001"))
+    rosa.practice_label, rosa.encounter_status = "Test Patient A", "Checked in"
+    await db_session.flush()
+
+    await _legacy_cleanup(db_session)
+
+    assert (student.email, student.first_name, student.last_name) == ("mateo.flores@miners.utep.edu", "Mateo", "Flores")
+    assert (chart.first_name, chart.last_name) == ("Arturo", "Escobedo")
+    assert rosa.practice_label == "Practice: Hypertension"
+    assert rosa.encounter_status == "In progress"

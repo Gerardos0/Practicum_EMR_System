@@ -91,6 +91,7 @@ async def seed(admin_email: str | None, admin_password: str | None) -> None:
         disciplines = await _upsert_disciplines(db)
         roles = await _upsert_roles(db, permissions)
         await _drop_obsolete(db)
+        await _legacy_cleanup(db)
         await _seed_courses_and_people(db, roles, disciplines, _demo_password())
         await _repair_demo(db)
         if admin_email and admin_password:
@@ -1943,11 +1944,70 @@ RETIRED_FILLER = (
 )
 
 
+# Databases seeded before the demo cleanup still carry placeholder names. Startup renames
+# them in place so the live site matches a fresh seed without a reset.
+LEGACY_STUDENTS = {
+    "peter.parker@miners.utep.edu": ("mateo.flores@miners.utep.edu", "Mateo", "Flores"),
+    "wanda.maximoff@miners.utep.edu": ("sofia.herrera@miners.utep.edu", "Sofia", "Herrera"),
+    "stephen.strange@miners.utep.edu": ("adrian.medina@miners.utep.edu", "Adrian", "Medina"),
+    "scott.lang@miners.utep.edu": ("noah.garcia@miners.utep.edu", "Noah", "Garcia"),
+    "bucky.barnes@miners.utep.edu": ("carlos.mendoza@miners.utep.edu", "Carlos", "Mendoza"),
+    "jessica.jones@miners.utep.edu": ("emily.navarro@miners.utep.edu", "Emily", "Navarro"),
+    "matt.murdock@miners.utep.edu": ("jacob.salinas@miners.utep.edu", "Jacob", "Salinas"),
+}
+# Old MRNs of charts that the cleanup hides (practice clutter and filler assignments).
+LEGACY_RETIRED = (
+    "TR-M-STARK", "TR-M-POTTS", "TR-M-HOGAN", "TR-M-DANVERS", "TR-M-KHAN",
+    "TR-M-FURY", "TR-M-MAY", "TR-M-PIETRO", "TR-M-VISION", "TR-M-WONG", "TR-M-PALMER",
+    "TR-M-LEWIS", "TR-M-SELVIG", "TR-M-HOPE", "TR-M-WILSON", "TR-M-BISHOP", "TR-M-KNIGHT",
+    "TR-M-WING", "TR-M-PAGE", "TR-M-NELSON", "TR-M-CHAVEZ",
+)
+PRACTICE_LABELS = {
+    "TR-20001": "Practice: Hypertension",
+    "TR-20002": "Practice: Knee rehab",
+    "TR-20003": "Practice: Anticoagulation",
+    "TR-20004": "Practice: COPD",
+    "TR-20005": "Practice: Thyroid",
+    "TR-20021": "Practice: Shoulder rehab",
+}
+
+
+async def _legacy_cleanup(db) -> None:
+    for old_email, (new_email, first, last) in LEGACY_STUDENTS.items():
+        user = await _user_by_email(db, old_email)
+        if user is None or await _user_by_email(db, new_email) is not None:
+            continue
+        user.email, user.first_name, user.last_name = new_email, first, last
+    for chart in (await db.scalars(select(Patient).where(Patient.last_name == "Einstein", Patient.mrn.like("TR-10057-%")))).all():
+        chart.first_name, chart.last_name = "Arturo", "Escobedo"
+        if chart.emergency_contact_name == "Elsa Einstein":
+            chart.emergency_contact_name = "Elena Escobedo"
+    for mrn, label in PRACTICE_LABELS.items():
+        chart = await db.scalar(select(Patient).where(Patient.mrn == mrn, Patient.mode == "practice"))
+        if chart is not None and (chart.practice_label or "").startswith("Test Patient"):
+            chart.practice_label = label
+    homework = (await db.scalars(
+        select(Patient).options(selectinload(Patient.encounters)).where(
+            Patient.mode.in_(["assessment", "practice"]), Patient.encounter_status.in_(PRE_VISIT),
+        )
+    )).all()
+    for chart in homework:
+        chart.encounter_status = "In progress"
+        for visit in chart.encounters:
+            if visit.closed_at is None and visit.status in PRE_VISIT:
+                visit.status = "In progress"
+    await db.flush()
+
+
 async def _retire_clutter(db) -> None:
     when = datetime.now(timezone.utc)
-    for mrns, mode in ((RETIRED_PRACTICE, "practice"), (RETIRED_FILLER, "assessment")):
+    for mrns, modes in (
+        (RETIRED_PRACTICE, ("practice",)),
+        (RETIRED_FILLER, ("assessment",)),
+        (LEGACY_RETIRED, ("practice", "assessment")),
+    ):
         rows = (await db.scalars(
-            select(Patient).where(Patient.mrn.in_(mrns), Patient.mode == mode, Patient.deleted_at.is_(None))
+            select(Patient).where(Patient.mrn.in_(mrns), Patient.mode.in_(modes), Patient.deleted_at.is_(None))
         )).all()
         for row in rows:
             row.deleted_at = when
@@ -2234,7 +2294,9 @@ async def ensure_live_demo() -> None:
     """Add the Sprint 3 sample cases when this database already has the demo accounts.
 
     Startup runs this after migrations. It does not create logins or change passwords.
-    Scott Lang is marked inactive only the first time the pharmacy case is added.
+    It renames placeholder records left by older seeds, adds the simulation patients, and
+    hides demo clutter (soft delete only). Noah Garcia is marked inactive only the first
+    time the pharmacy case is added.
     """
     async with AsyncSessionLocal() as db:
         phar = await db.scalar(select(Course).where(Course.code == "PHAR 5320").order_by(Course.term.desc()))
@@ -2245,18 +2307,19 @@ async def ensure_live_demo() -> None:
         ana = await _user_by_email(db, "ana.rios@miners.utep.edu")
         clarissa = await _user_by_email(db, "clarissa.dominguez@miners.utep.edu")
         luis = await _user_by_email(db, "luis.ortega@miners.utep.edu")
-        noah = await _user_by_email(db, "noah.garcia@miners.utep.edu")
         student = await db.scalar(select(Role).where(Role.code == "student"))
-        if not all([phar, pt, pharmacy, therapy, gerardo, ana, clarissa, luis, noah, student]):
+        if not all([phar, pt, pharmacy, therapy, gerardo, ana, clarissa, luis, student]):
             print("Live demo skipped: demo courses or accounts are not on this database.")
             return
+        await _legacy_cleanup(db)
+        noah = await _user_by_email(db, "noah.garcia@miners.utep.edu")
         already = await db.scalar(select(Patient.id).where(Patient.mrn == "CASE-10001"))
         maya, andre = await _ensure_cases(db, phar, pt, gerardo)
         await _demo_case_work(db, maya, andre, ana, clarissa, luis, gerardo, pharmacy, therapy)
         await _simulations(db, gerardo)
         await _clarissa_work(db, gerardo)
         await _retire_clutter(db)
-        if already is None:
+        if already is None and noah is not None:
             await _deactivate_demo(db, noah, phar, student, gerardo)
         await db.commit()
     print("Live demo cases are in place.")
