@@ -38,7 +38,7 @@ export default function TrackerRow({
     <CensusRow
       initials={initials}
       title={`${p.lastName}, ${p.firstName}`}
-      meta={`${p.ageYears}y ${sex} · ${assignmentLabel(p, row.ownerName)}${phase ? ` · ${phase}` : ""}${abnormal ? " · Abnormal results" : ""}`}
+      meta={`${p.ageYears}y ${sex} · ${assignmentLabel(p, isStudent ? undefined : row.ownerName, isStudent)}${phase ? ` · ${phase}` : ""}${abnormal ? " · Abnormal results" : ""}`}
       primary={primary ?? visitLine(p)}
       secondary={secondary ?? (p.chiefComplaint || "No chief complaint")}
       highlight={abnormal}
@@ -86,11 +86,13 @@ export default function TrackerRow({
   );
 }
 
-function assignmentLabel(patient: Patient, ownerName?: string) {
+function assignmentLabel(patient: Patient, ownerName?: string, isStudent = false) {
   if (patient.mode === "simulation") {
     return patient.viewerStation ? `Simulation · ${patient.viewerStation}` : "Simulation";
   }
   if (ownerName) return ownerName;
+  // A student only sees their own assigned cases, so their name on every row is noise.
+  if (isStudent && patient.mode === "assessment") return "Assigned to you";
   if (patient.mode === "practice") return patient.practiceLabel || "Practice";
   if (!patient.ownerId) return "Unassigned";
   return "Assigned";
