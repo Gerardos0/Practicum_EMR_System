@@ -1,12 +1,17 @@
-"""Sprint 3, Team 1 Q1: one answer key per case, never visible to students."""
+"""CASE-05 / REV-07: release after cosign lets the student read the key."""
+
+import uuid
 
 import pytest
+from sqlalchemy import select
 
+from app.models.audit import AuditEvent
+from app.models.clinical import Patient
 from tests.test_workflows import course_id, login
 
 
 @pytest.mark.asyncio
-async def test_student_never_reads_answer_key_even_after_cosign(client, db_session):
+async def test_student_reads_answer_key_only_after_release_and_cosign(client, db_session):
     instructor, instructor_session = await login(client, "gerardo.sillas@utep.edu")
     student, me = await login(client, "daniel.reyes@miners.utep.edu")
     course = await course_id(client, instructor, "PHAR 5320")
@@ -57,13 +62,21 @@ async def test_student_never_reads_answer_key_even_after_cosign(client, db_sessi
     still_blocked = await client.get(f"/api/v1/patients/{copy_id}/answer-key", headers=student, params={"role": "student"})
     assert still_blocked.status_code == 403
 
-    release = await client.post(
+    released = await client.post(
         f"/api/v1/patients/{copy_id}/answer-key/release",
         headers=instructor,
         params={"role": "instructor"},
     )
-    assert release.status_code in {404, 405}
+    assert released.status_code == 200, released.text
+    stored = await db_session.get(Patient, uuid.UUID(copy_id))
+    assert stored.answer_key_released_at is not None
 
-    instructor_view = await client.get(f"/api/v1/patients/{copy_id}/answer-key", headers=instructor, params={"role": "instructor"})
-    assert instructor_view.status_code == 200, instructor_view.text
-    assert instructor_view.json()["diagnoses"]
+    allowed = await client.get(f"/api/v1/patients/{copy_id}/answer-key", headers=student, params={"role": "student"})
+    assert allowed.status_code == 200, allowed.text
+    assert allowed.json()["diagnoses"]
+    events = (
+        await db_session.scalars(
+            select(AuditEvent).where(AuditEvent.entity_id == copy_id, AuditEvent.action == "answer_key.release")
+        )
+    ).all()
+    assert events
