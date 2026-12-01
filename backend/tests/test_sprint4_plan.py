@@ -24,6 +24,14 @@ def test_dose_parser_covers_units_and_the_ten_thousand_edge():
     assert any(flag["code"] == "dose_extreme" for flag in check_text("Increase lisinopril to 10000 mg.", ["Lisinopril"]))
 
 
+def test_combination_doses_are_not_flagged():
+    # Written the way the label reads; these used to be flagged as missing a unit.
+    for dose in ("49/51 mg", "160/4.5 mcg", "35 mcg/0.25 mg", "600 mg/400 IU", "5 mg/mL"):
+        assert check_dose(dose, "combination") == [], dose
+    assert check_dose("49/51", "sacubitril/valsartan")[0]["code"] == "missing_unit"
+    assert check_dose("20000/5 mg", "combination")[0]["code"] == "dose_extreme"
+
+
 @pytest.mark.asyncio
 async def test_psychiatry_note_is_hidden_encrypted_and_discipline_scoped(client, db_session):
     instructor, _ = await login(client, "gerardo.sillas@utep.edu")

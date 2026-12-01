@@ -135,3 +135,22 @@ async def test_startup_renames_placeholder_records_from_older_seeds(db_session):
     assert (chart.first_name, chart.last_name) == ("Arturo", "Escobedo")
     assert rosa.practice_label == "Practice: Hypertension"
     assert rosa.encounter_status == "In progress"
+
+
+@pytest.mark.asyncio
+async def test_demo_shows_one_pharmacy_practice_case_with_a_dose_flag(db_session):
+    from app.models.clinical import Course
+    from app.scripts.seed import _demo_practice
+
+    await _demo_practice(db_session)
+    await _demo_practice(db_session)  # startup runs it on every deploy
+    practice = set((await db_session.scalars(
+        select(Patient.mrn).join(Course, Course.id == Patient.course_id)
+        .where(Course.code == "PHAR 5320", Patient.mode == "practice", Patient.deleted_at.is_(None))
+    )).all())
+    assert practice == {"TR-20001"}
+    rosa = await db_session.scalar(select(Patient).where(Patient.mrn == "TR-20001"))
+    await db_session.refresh(rosa, attribute_names=["medications"])
+    flagged = [med for med in rosa.medications if med.flags]
+    assert [med.name for med in flagged] == ["Potassium chloride ER"]
+    assert flagged[0].flags[0]["code"] == "missing_unit"
