@@ -64,7 +64,7 @@ function useNav(): NavItem[] {
     student: [
       { to: "/dashboard", label: "Dashboard", icon: ICON.dashboard },
       { to: "/patients", label: pharmacy ? "EMR" : "My Patients", icon: ICON.patients },
-      { to: "/referrals", label: "Referrals", icon: ICON.referrals },
+      // No Referrals queue for students: referrals on their own charts are on each chart's Referrals tab.
       sim,
       { to: "/grades", label: "My grades", icon: ICON.teaching },
       { to: "/my-activity", label: "My activity", icon: ICON.audit },

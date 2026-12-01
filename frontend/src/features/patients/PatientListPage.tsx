@@ -115,7 +115,9 @@ export default function PatientListPage({ scope = "class" }: Props) {
               id: item.id,
               label: item.short,
               count: searched.filter((row) => matchesCaseload(row, item.id, scopeId)).length,
-            }))}
+            }))
+              // The Flags tab only earns its place when something needs checking.
+              .filter((tab) => tab.id !== "flags" || tab.count > 0 || view === "flags")}
             action={(
               <Button
                 component={RouterLink}
