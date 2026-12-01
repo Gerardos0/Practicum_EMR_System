@@ -86,6 +86,16 @@ def _ip(request: Request) -> str | None:
     return request.client.host if request.client else None
 
 
+async def _viewer_out(db, patient: Patient, user, role: str) -> dict:
+    """Serialize a chart for the person who just changed it.
+
+    Simulation charts carry the viewer's station (nurse, pharmacist, ...). Leaving it off
+    after an edit made Visit Mode think the student was no longer assigned and lock them out.
+    """
+    station = await station_for(db, patient.id, user.id) if patient.mode == "simulation" else None
+    return patient_out(patient, owner_name=owner_name_for(patient, role), viewer_role=role, viewer_station=station)
+
+
 @router.post("/{patient_id}/portal-invite", response_model=PortalInviteOut)
 async def create_patient_portal_invite(
     patient_id: uuid.UUID, db: DbSession, user: CurrentUser, request: Request
@@ -472,7 +482,7 @@ async def update_status(
     await ensure_course_open(db, patient.course_id)
     await apply_status(db, patient, user, role, body.model_dump(exclude_unset=True), _ip(request))
     await db.commit()
-    return patient_out(patient, owner_name=owner_name_for(patient, role), viewer_role=role)
+    return await _viewer_out(db, patient, user, role)
 
 
 @router.post("/{patient_id}/encounters", response_model=PatientOut, response_model_exclude_none=True)
@@ -489,7 +499,7 @@ async def open_encounter(
     await ensure_course_open(db, patient.course_id)
     await start_visit(db, patient, user, role, _ip(request))
     await db.commit()
-    return patient_out(patient, owner_name=owner_name_for(patient, role), viewer_role=role)
+    return await _viewer_out(db, patient, user, role)
 
 
 @router.post("/{patient_id}/reset", status_code=204)
@@ -570,7 +580,7 @@ async def post_allergy(patient_id: uuid.UUID, body: AllergyWrite, db: DbSession,
     patient = await _open_chart(patient_id, db, user, request, role)
     await add_allergy(db, patient, user, role, body.model_dump(), _ip(request))
     await db.commit()
-    return patient_out(await load_patient(db, patient.id), owner_name=owner_name_for(patient, role), viewer_role=role)
+    return await _viewer_out(db, await load_patient(db, patient.id), user, role)
 
 
 @router.patch("/{patient_id}/allergies/{allergy_id}", response_model=PatientOut, response_model_exclude_none=True)
@@ -578,7 +588,7 @@ async def patch_allergy(patient_id: uuid.UUID, allergy_id: uuid.UUID, body: Alle
     patient = await _open_chart(patient_id, db, user, request, role)
     await update_allergy(db, patient, user, role, allergy_id, body.model_dump(exclude_unset=True), _ip(request))
     await db.commit()
-    return patient_out(await load_patient(db, patient.id), owner_name=owner_name_for(patient, role), viewer_role=role)
+    return await _viewer_out(db, await load_patient(db, patient.id), user, role)
 
 
 @router.delete("/{patient_id}/allergies/{allergy_id}", response_model=PatientOut, response_model_exclude_none=True)
@@ -586,7 +596,7 @@ async def remove_allergy(patient_id: uuid.UUID, allergy_id: uuid.UUID, db: DbSes
     patient = await _open_chart(patient_id, db, user, request, role)
     await delete_allergy(db, patient, user, role, allergy_id, _ip(request))
     await db.commit()
-    return patient_out(await load_patient(db, patient.id), owner_name=owner_name_for(patient, role), viewer_role=role)
+    return await _viewer_out(db, await load_patient(db, patient.id), user, role)
 
 
 @router.post("/{patient_id}/medications", response_model=PatientOut, response_model_exclude_none=True)
@@ -594,7 +604,7 @@ async def post_medication(patient_id: uuid.UUID, body: MedicationWrite, db: DbSe
     patient = await _open_chart(patient_id, db, user, request, role)
     await add_medication(db, patient, user, role, body.model_dump(), _ip(request))
     await db.commit()
-    return patient_out(await load_patient(db, patient.id), owner_name=owner_name_for(patient, role), viewer_role=role)
+    return await _viewer_out(db, await load_patient(db, patient.id), user, role)
 
 
 @router.patch("/{patient_id}/medications/{medication_id}", response_model=PatientOut, response_model_exclude_none=True)
@@ -602,7 +612,7 @@ async def patch_medication(patient_id: uuid.UUID, medication_id: uuid.UUID, body
     patient = await _open_chart(patient_id, db, user, request, role)
     await update_medication(db, patient, user, role, medication_id, body.model_dump(exclude_unset=True), _ip(request))
     await db.commit()
-    return patient_out(await load_patient(db, patient.id), owner_name=owner_name_for(patient, role), viewer_role=role)
+    return await _viewer_out(db, await load_patient(db, patient.id), user, role)
 
 
 @router.post("/{patient_id}/medications/{medication_id}/discontinue", response_model=PatientOut, response_model_exclude_none=True)
@@ -610,7 +620,7 @@ async def discontinue(patient_id: uuid.UUID, medication_id: uuid.UUID, db: DbSes
     patient = await _open_chart(patient_id, db, user, request, role)
     await discontinue_medication(db, patient, user, role, medication_id, _ip(request))
     await db.commit()
-    return patient_out(await load_patient(db, patient.id), owner_name=owner_name_for(patient, role), viewer_role=role)
+    return await _viewer_out(db, await load_patient(db, patient.id), user, role)
 
 
 @router.delete("/{patient_id}/medications/{medication_id}", response_model=PatientOut, response_model_exclude_none=True)
@@ -626,7 +636,7 @@ async def remove_medication(
     patient = await _open_chart(patient_id, db, user, request, role)
     await delete_medication(db, patient, user, role, medication_id, reason, _ip(request))
     await db.commit()
-    return patient_out(await load_patient(db, patient.id), owner_name=owner_name_for(patient, role), viewer_role=role)
+    return await _viewer_out(db, await load_patient(db, patient.id), user, role)
 
 
 @router.post("/{patient_id}/medications/{medication_id}/administrations", status_code=201)
@@ -642,7 +652,7 @@ async def post_vital(patient_id: uuid.UUID, body: VitalWrite, db: DbSession, use
     patient = await _open_chart(patient_id, db, user, request, role)
     await add_vital(db, patient, user, role, body.model_dump(), _ip(request))
     await db.commit()
-    return patient_out(await load_patient(db, patient.id), owner_name=owner_name_for(patient, role), viewer_role=role)
+    return await _viewer_out(db, await load_patient(db, patient.id), user, role)
 
 
 @router.post("/{patient_id}/vitals/{vital_id}/entered-in-error", response_model=PatientOut, response_model_exclude_none=True)
@@ -657,7 +667,7 @@ async def vital_entered_in_error(
     patient = await _open_chart(patient_id, db, user, request, role)
     await mark_vital_entered_in_error(db, patient, user, role, vital_id, _ip(request))
     await db.commit()
-    return patient_out(await load_patient(db, patient.id), owner_name=owner_name_for(patient, role), viewer_role=role)
+    return await _viewer_out(db, await load_patient(db, patient.id), user, role)
 
 
 @router.post("/{patient_id}/lung-sounds", response_model=PatientOut, response_model_exclude_none=True)
@@ -667,7 +677,7 @@ async def post_lung_sound(
     patient = await _open_chart(patient_id, db, user, request, role)
     await add_lung_sound(db, patient, user, role, body.model_dump(), _ip(request))
     await db.commit()
-    return patient_out(await load_patient(db, patient.id), owner_name=owner_name_for(patient, role), viewer_role=role)
+    return await _viewer_out(db, await load_patient(db, patient.id), user, role)
 
 
 @router.post("/{patient_id}/lung-sounds/{lung_sound_id}/entered-in-error", response_model=PatientOut, response_model_exclude_none=True)
@@ -682,7 +692,7 @@ async def lung_sound_entered_in_error(
     patient = await _open_chart(patient_id, db, user, request, role)
     await mark_lung_sound_entered_in_error(db, patient, user, role, lung_sound_id, _ip(request))
     await db.commit()
-    return patient_out(await load_patient(db, patient.id), owner_name=owner_name_for(patient, role), viewer_role=role)
+    return await _viewer_out(db, await load_patient(db, patient.id), user, role)
 
 
 @router.post("/{patient_id}/labs", response_model=PatientOut, response_model_exclude_none=True)
@@ -690,7 +700,7 @@ async def post_lab(patient_id: uuid.UUID, body: LabWrite, db: DbSession, user: C
     patient = await _open_chart(patient_id, db, user, request, role)
     await add_lab(db, patient, user, role, body.model_dump(), _ip(request))
     await db.commit()
-    return patient_out(await load_patient(db, patient.id), owner_name=owner_name_for(patient, role), viewer_role=role)
+    return await _viewer_out(db, await load_patient(db, patient.id), user, role)
 
 
 @router.post("/{patient_id}/problems", response_model=PatientOut, response_model_exclude_none=True)
@@ -698,7 +708,7 @@ async def post_problem(patient_id: uuid.UUID, body: ProblemWrite, db: DbSession,
     patient = await _open_chart(patient_id, db, user, request, role)
     await add_problem(db, patient, user, role, body.model_dump(), _ip(request))
     await db.commit()
-    return patient_out(await load_patient(db, patient.id), owner_name=owner_name_for(patient, role), viewer_role=role)
+    return await _viewer_out(db, await load_patient(db, patient.id), user, role)
 
 
 @router.patch("/{patient_id}/history", response_model=PatientOut, response_model_exclude_none=True)
@@ -706,7 +716,7 @@ async def patch_history(patient_id: uuid.UUID, body: HistoryWrite, db: DbSession
     patient = await _open_chart(patient_id, db, user, request, role)
     await set_history(db, patient, user, role, body.section, body.value, _ip(request))
     await db.commit()
-    return patient_out(await load_patient(db, patient.id), owner_name=owner_name_for(patient, role), viewer_role=role)
+    return await _viewer_out(db, await load_patient(db, patient.id), user, role)
 
 
 @router.patch("/{patient_id}/placement", response_model=PatientOut, response_model_exclude_none=True)
@@ -714,7 +724,7 @@ async def patch_placement(patient_id: uuid.UUID, body: PlacementWrite, db: DbSes
     patient = await _open_chart(patient_id, db, user, request, role)
     await set_placement(db, patient, user, role, body.model_dump(), _ip(request))
     await db.commit()
-    return patient_out(await load_patient(db, patient.id), owner_name=owner_name_for(patient, role), viewer_role=role)
+    return await _viewer_out(db, await load_patient(db, patient.id), user, role)
 
 
 @router.get("/{patient_id}/administrations")

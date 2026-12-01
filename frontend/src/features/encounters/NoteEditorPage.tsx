@@ -30,6 +30,7 @@ import CourseRubricPanel from "./components/CourseRubricPanel";
 import AnswerKeyPanel from "./components/AnswerKeyPanel";
 import { defaultTemplateFor, diagnosesFromPatient, prefillFromPatient, templateName, templatesFor, TEMPLATES, type NoteTemplate } from "./noteTemplates";
 import { suggestionsFor } from "./suggestionPacks";
+import VisitHeader from "../simulationVisit/VisitHeader";
 
 type SaveState = "idle" | "saving" | "saved" | "error";
 
@@ -253,7 +254,10 @@ export default function NoteEditorPage() {
   const current = choices.find((item) => item.id === templateId);
 
   return (
-    <Stack spacing={2}>
+    <Box>
+      {/* Inside Visit Mode the note keeps the simulation bar, so the student never loses track of the mode. */}
+      {visitMode && patient.mode === "simulation" && <VisitHeader patient={patient} />}
+    <Stack spacing={2} sx={visitMode ? { px: { xs: 1.5, md: 2.5 }, py: 2 } : undefined}>
       <BackLink to={chartPath} label={visitMode ? "Return to visit" : "Return to chart"} />
 
       <PatientBanner patient={patient} compact />
@@ -572,5 +576,6 @@ export default function NoteEditorPage() {
         </DialogActions>
       </Dialog>
     </Stack>
+    </Box>
   );
 }
