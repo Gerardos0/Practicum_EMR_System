@@ -66,19 +66,24 @@ async def test_me_returns_frontend_role_shape(client):
 
 
 @pytest.mark.asyncio
-async def test_student_can_review_another_students_chart_but_not_edit_it(client):
+async def test_student_cannot_see_or_open_another_students_assigned_chart(client):
     headers, _ = await login(client, "daniel.reyes@miners.utep.edu")
     course = await course_id(client, headers, "PHAR 5320")
     listed = await client.get("/api/v1/patients", headers=headers, params={"course_id": course, "role": "student"})
-    mrns = {row["patient"]["mrn"] for row in listed.json()}
-    assert "TR-20001" in mrns
-    assert "TR-10057-ST" in mrns
+    rows = listed.json()
+    mrns = {row["patient"]["mrn"] for row in rows}
+    assert "TR-20001" in mrns  # shared practice patient
+    assert "TR-10057-ST" not in mrns  # Sam's assigned case
+    me = (await client.get("/api/v1/auth/me", headers=headers)).json()["id"]
+    for row in rows:
+        assert row["patient"].get("ownerId") in {None, me}, row["patient"]["mrn"]
+        assert row.get("ownerName") in {None, "Daniel Reyes"}
 
     instructor, _ = await login(client, "gerardo.sillas@utep.edu")
     sam = await patient_by_mrn(client, instructor, course, "instructor", "TR-10057-ST")
-    viewed = await client.get(f"/api/v1/patients/{sam['id']}", headers=headers, params={"role": "student"})
-    assert viewed.status_code == 200, viewed.text
-    assert viewed.json()["lastName"]
+    for path in ("", "/notes", "/orders", "/medication-orders", "/administrations", "/referrals", "/appointments", "/opened"):
+        viewed = await client.get(f"/api/v1/patients/{sam['id']}{path}", headers=headers, params={"role": "student"})
+        assert viewed.status_code == 403, (path, viewed.text)
 
     edited = await client.post(
         f"/api/v1/patients/{sam['id']}/allergies",

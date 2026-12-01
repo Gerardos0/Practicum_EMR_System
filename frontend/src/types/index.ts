@@ -339,6 +339,8 @@ export interface AuditEntry {
   actorName: string;
   action: string;
   entity: string;
+  /** Readable record name, such as the patient's name, when the server can resolve one. */
+  record?: string;
   result: "ok" | "denied";
   detail?: string;
 }

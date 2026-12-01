@@ -88,6 +88,20 @@ async def ensure_visible(db: AsyncSession, patient: Patient, user: User, role: s
                 status.HTTP_403_FORBIDDEN,
                 "You are not assigned to this simulation. Graded charts stay private, and this live chart is only for its team.",
             )
+    if role == "student" and not student_may_view(patient, user):
+        await log_event(
+            db,
+            action="chart.view",
+            entity_type="patient",
+            entity_id=str(patient.id),
+            actor_user_id=user.id,
+            result="denied",
+            course_id=patient.course_id,
+            ip_address=request_ip,
+            detail="Assigned chart belongs to another student.",
+        )
+        await db.commit()
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "This case is assigned to another student.")
     if role not in {"student", "instructor", "admin"}:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Your role can't open charts.")
 
@@ -96,6 +110,16 @@ def owner_name_for(patient: Patient, role: str) -> str | None:
     if role == "student" or patient.owner is None:
         return None
     return full_name(patient.owner)
+
+
+def student_may_view(patient: Patient, user: User) -> bool:
+    """A student sees shared charts and their own. Another student's assigned chart stays private.
+
+    Simulation charts are checked separately, by team.
+    """
+    if patient.mode == "simulation":
+        return True
+    return patient.owner_id is None or patient.owner_id == user.id
 
 
 def student_may_chart(patient: Patient, user: User) -> bool:
