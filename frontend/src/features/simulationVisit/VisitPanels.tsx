@@ -50,6 +50,8 @@ export default function VisitPanels({ step, closed, patient: p, onChange }: Prop
   if (step === "chart") {
     return (
       <Box sx={{ display: "grid", gap: 2.5 }}>
+        {/* Keep vitals editable here so a skip never blocks more entries. */}
+        <VitalsPanel patient={p} onChange={onChange} />
         <MedicationsTab patient={p} onChange={onChange} />
         <LabsTab patient={p} onChange={onChange} />
         {p.problems.length > 0 && (
@@ -161,9 +163,7 @@ function HistoryLine({ label, value }: { label: string; value?: string }) {
   );
 }
 
-export function VitalsPanel({
-  patient: p, onChange, intro = "Record vitals and lung sounds before the visit note opens. BP is usually the first entry.",
-}: { patient: Patient; onChange: (patient: Patient) => void; intro?: string }) {
+function VitalsPanel({ patient: p, onChange }: { patient: Patient; onChange: (patient: Patient) => void }) {
   const { user, activeRole } = useSession();
   const [vital, setVital] = useState({ label: "", value: "" });
   const [lung, setLung] = useState({ location: "RUL" as LungSoundLocation, finding: "clear" as LungSoundFinding, notes: "" });
@@ -176,8 +176,10 @@ export function VitalsPanel({
   return (
     <Box sx={{ display: "grid", gap: 2.5 }}>
       {error && <Alert severity="error" onClose={() => setError("")}>{error}</Alert>}
-      {intro && <Alert severity="info">{intro}</Alert>}
-      {!canVitals && p.mode === "simulation" && (
+      <Alert severity="info">
+        Record vitals and lung sounds before the visit note opens. BP is usually the first entry.
+      </Alert>
+      {!canVitals && (
         <Alert severity="warning">
           Only the assigned nurse (or an instructor) can record vitals here.
           {p.viewerStation ? ` You are signed in as the ${p.viewerStation}.` : " You are not assigned to a station on this simulation."}
