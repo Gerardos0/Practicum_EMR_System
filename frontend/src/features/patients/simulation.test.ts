@@ -69,29 +69,26 @@ describe("patientChartPath", () => {
 });
 
 describe("resolveVisitProgress", () => {
-  it("starts on review, then vitals while waiting", () => {
-    const first = resolveVisitProgress(patient(), [], "u1");
-    expect(first.current).toBe("review");
-    expect(first.cta?.action).toBe("mark-reviewed");
-
-    const afterReview = resolveVisitProgress(patient(), [], "u1", { reviewed: true });
-    expect(afterReview.current).toBe("vitals");
+  it("starts on vitals so the nurse can record immediately", () => {
+    const progress = resolveVisitProgress(patient(), [], "u1");
+    expect(progress.current).toBe("vitals");
+    expect(progress.steps.find((step) => step.id === "review")?.done).toBe(true);
   });
 
-  it("moves to chart and document after vitals", () => {
+  it("moves to chart then document after vitals", () => {
     const ready = patient({ simulationPhase: "ready" });
-    const progress = resolveVisitProgress(ready, [], "u1", { reviewed: true });
+    const progress = resolveVisitProgress(ready, [], "u1");
     expect(progress.current).toBe("chart");
+    expect(progress.cta?.action).toBe("mark-chart");
 
-    const afterChart = resolveVisitProgress(ready, [], "u1", { reviewed: true, chartChecked: true });
+    const afterChart = resolveVisitProgress(ready, [], "u1", { chartChecked: true });
     expect(afterChart.current).toBe("document");
     expect(afterChart.cta?.href).toBe("/simulations/p1/notes/new");
   });
 
-  it("shows instructor wait after submit and closes after cosign", () => {
+  it("shows instructor wait after submit and clarification after close", () => {
     const ready = patient({ simulationPhase: "ready" });
     const pending = resolveVisitProgress(ready, [note({ status: "pending_review" })], "u1", {
-      reviewed: true,
       chartChecked: true,
     });
     expect(pending.waitingOnInstructor).toBe(true);

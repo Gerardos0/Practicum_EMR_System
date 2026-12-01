@@ -50,7 +50,8 @@ export default function StartSimulationDialog({ item, onClose, onStarted }: Prop
       <DialogTitle>Start simulation</DialogTitle>
       <DialogContent>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          One shared chart for {item.lastName}, {item.firstName}. Each person signs in with their own account. Graded copies stay private.
+          One shared chart for {item.lastName}, {item.firstName}. Pick the student who is the nurse —
+          they open Live simulations and record vitals, then write the visit note. Graded copies stay private.
         </Typography>
         <Stack spacing={2}>
           {error && <Alert severity="error">{error}</Alert>}

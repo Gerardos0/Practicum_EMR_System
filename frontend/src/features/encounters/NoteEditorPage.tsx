@@ -219,9 +219,13 @@ export default function NoteEditorPage() {
     changeSeq.current += 1;
     if (!(await save())) return;
     try {
-      hydrate(await signNote(note!.id, version.current, activeRole));
+      const signed = await signNote(note!.id, version.current, activeRole);
+      hydrate(signed);
       setShowErrors(false);
       savedSeq.current = changeSeq.current;
+      if (visitMode && signed.mode === "simulation") {
+        navigate(`/simulations/${patientId}`, { replace: true });
+      }
     } catch (e) {
       setError((e as Error).message);
     }

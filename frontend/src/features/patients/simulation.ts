@@ -66,7 +66,8 @@ export function resolveVisitProgress(
   const pending = visitNote?.status === "pending_review";
   const closed = phase === "closed" || visitNote?.status === "cosigned";
   const vitalsDone = phase !== "waiting_vitals";
-  const reviewed = Boolean(local?.reviewed) || vitalsDone || Boolean(visitNote);
+  // Review is informational and shown with vitals; do not block entry.
+  const reviewed = true;
   const chartChecked = Boolean(local?.chartChecked) || Boolean(visitNote) || pending || closed;
   const documentDone = Boolean(visitNote) && !["draft", "returned"].includes(visitNote!.status);
   const noteAction = simulationNoteAction(patient, notes, userId, { visitMode: true });
@@ -74,7 +75,7 @@ export function resolveVisitProgress(
   const defs: { id: VisitStepId; label: string; done: boolean }[] = [
     { id: "review", label: "Review patient", done: reviewed },
     { id: "vitals", label: "Record vitals", done: vitalsDone },
-    { id: "chart", label: "Chart review", done: chartChecked },
+    { id: "chart", label: "Chart review", done: !vitalsDone ? false : chartChecked },
     { id: "document", label: "Document visit", done: documentDone || closed },
     { id: "submit", label: "Submit", done: pending || closed },
   ];
@@ -90,16 +91,14 @@ export function resolveVisitProgress(
     cta = noteAction ? { label: noteAction.label, href: noteAction.href } : { label: "Visit closed" };
   } else if (pending) {
     cta = { label: "Waiting for instructor sign-off" };
-  } else if (current === "review") {
-    cta = { label: "Continue to vitals", action: "mark-reviewed" };
   } else if (current === "vitals") {
-    cta = { label: "Record vitals & lung sounds" };
+    cta = { label: "Add a vital below to continue" };
   } else if (current === "chart") {
     cta = { label: "Continue to documentation", action: "mark-chart" };
-  } else if (current === "document" && noteAction) {
+  } else if ((current === "document" || current === "submit") && noteAction) {
     cta = { label: noteAction.label, href: noteAction.href };
-  } else if (current === "submit" && noteAction) {
-    cta = { label: noteAction.label, href: noteAction.href };
+  } else if (current === "document" && !noteAction) {
+    cta = { label: "Assigned nurse writes the visit note" };
   }
 
   return {

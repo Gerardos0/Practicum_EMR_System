@@ -26,8 +26,14 @@ interface Props {
 }
 
 export default function VisitPanels({ step, patient: p, onChange }: Props) {
-  if (step === "review") return <ReviewPanel patient={p} />;
-  if (step === "vitals") return <VitalsPanel patient={p} onChange={onChange} />;
+  if (step === "review" || step === "vitals") {
+    return (
+      <Box sx={{ display: "grid", gap: 2.5 }}>
+        <ReviewPanel patient={p} />
+        <VitalsPanel patient={p} onChange={onChange} />
+      </Box>
+    );
+  }
   if (step === "chart") {
     return (
       <Box sx={{ display: "grid", gap: 2.5 }}>
@@ -158,6 +164,12 @@ function VitalsPanel({ patient: p, onChange }: { patient: Patient; onChange: (pa
       <Alert severity="info">
         Record vitals and lung sounds before the visit note opens. BP is usually the first entry.
       </Alert>
+      {!canVitals && (
+        <Alert severity="warning">
+          Only the assigned nurse (or an instructor) can record vitals here.
+          {p.viewerStation ? ` You are signed in as the ${p.viewerStation}.` : " You are not assigned to a station on this simulation."}
+        </Alert>
+      )}
 
       <Paper sx={card}>
         <Typography component="h2" variant="h6" sx={titleSx}>Vitals</Typography>
