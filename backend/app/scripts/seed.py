@@ -205,6 +205,7 @@ async def _seed_courses_and_people(db, roles, disciplines, password: str | None)
     await _more_demo(db, phar, daniel, clarissa, ana, gerardo, pharmacy, therapy)
     await _mixed_names(db, phar, pt, daniel, luis, gerardo, joe, pharmacy, therapy, hashed)
     await _simulations(db, gerardo)
+    await _clarissa_work(db, gerardo)
 
 
 async def _course(db, code: str, title: str, term: str, rubric: str, *, guardrail_profile: str = "practicum") -> Course:
@@ -446,40 +447,6 @@ async def _charts(
     await _ensure_audit(db, gerardo.id, "note.return", "note", daniel_note.id, phar.id, datetime(2026, 9, 25, 10, 5, tzinfo=timezone.utc))
 
     await _ensure_note(
-        db, escobedo_clarissa, clarissa, pharmacy, gerardo,
-        status="draft", template_id="pharmacy_mtm",
-        content={
-            "reason": "Diabetes follow-up. Patient reports thirst and high home readings.",
-            "med_experience": "Metformin 500 mg with breakfast. Skips it 1–2 mornings a week when rushing to class.",
-        },
-        diagnoses=[],
-        created=datetime(2026, 9, 26, 11, 0, tzinfo=timezone.utc),
-        updated=datetime(2026, 9, 26, 11, 45, tzinfo=timezone.utc),
-    )
-
-    carmen_note = await _ensure_note(
-        db, carmen, clarissa, pharmacy, gerardo,
-        status="returned", template_id="pharmacy_mtm",
-        content={
-            "reason": "Warfarin follow-up, INR high.",
-            "med_experience": "Warfarin 5 mg daily. Occasional extra vitamin K foods. No missed doses this week.",
-            "objective": "INR 4.8 (goal 2–3). No bleeding. BP 128/76.",
-            "dtp": "Safety: supratherapeutic INR.",
-            "rationale": "INR above goal; hold and restart lower.",
-            "recommendations": "Hold warfarin today.",
-            "followup": "Recheck INR.",
-        },
-        diagnoses=[{"code": "Z79.01", "label": "Long term (current) use of anticoagulants"}],
-        created=datetime(2026, 9, 23, 9, 0, tzinfo=timezone.utc),
-        signed=datetime(2026, 9, 23, 9, 40, tzinfo=timezone.utc),
-        updated=datetime(2026, 9, 23, 15, 12, tzinfo=timezone.utc),
-    )
-    await _ensure_comment(
-        db, carmen_note, gerardo, "returned",
-        "Spell out hold vs dose reduction, when to restart, the exact next INR date, and bleeding precautions you gave the patient.",
-    )
-
-    await _ensure_note(
         db, james, daniel, pharmacy, gerardo,
         status="draft", template_id="pharmacy_mtm",
         content={
@@ -602,9 +569,8 @@ async def _demo_case_work(db, maya, andre, ana, clarissa, luis, gerardo, pharmac
         )
 
     maya_ana = await _ensure_chart(db, "TR-CASE-MAYA-AR", lambda: _clone_case(db, maya, "TR-CASE-MAYA-AR", ana))
-    maya_clarissa = await _ensure_chart(db, "TR-CASE-MAYA-CD", lambda: _clone_case(db, maya, "TR-CASE-MAYA-CD", clarissa))
     andre_luis = await _ensure_chart(db, "TR-CASE-ANDRE-LO", lambda: _clone_case(db, andre, "TR-CASE-ANDRE-LO", luis))
-    for copy in (maya_ana, maya_clarissa, andre_luis):
+    for copy in (maya_ana, andre_luis):
         await db.refresh(copy, attribute_names=["encounters"])
 
     ana_note = await _ensure_note(
@@ -641,38 +607,6 @@ async def _demo_case_work(db, maya, andre, ana, clarissa, luis, gerardo, pharmac
     await _ensure_comment(
         db, ana_note, gerardo, "comment",
         "She has a sulfa allergy. Name an antibiotic that avoids sulfa, with a dose, a duration, and what to do if she gets a fever or flank pain.",
-        "P",
-    )
-
-    clarissa_note = await _ensure_note(
-        db, maya_clarissa, clarissa, pharmacy, gerardo,
-        status="returned", template_id="pharmacy_mtm",
-        content={
-            "reason": "Pain with urination for two days.",
-            "med_experience": "Takes lisinopril. Allergic to sulfa.",
-            "objective": "Temperature not written down. Urinalysis not mentioned.",
-            "dtp": "Infection.",
-            "rationale": "Sounds like a UTI.",
-            "recommendations": "Give an antibiotic.",
-            "followup": "Come back if not better.",
-        },
-        diagnoses=[{"code": "N39.0", "label": "Urinary tract infection, site not specified"}],
-        created=datetime(2026, 10, 18, 9, 0, tzinfo=timezone.utc),
-        signed=datetime(2026, 10, 18, 9, 30, tzinfo=timezone.utc),
-        updated=datetime(2026, 10, 18, 16, 0, tzinfo=timezone.utc),
-    )
-    await _ensure_comment(
-        db, clarissa_note, gerardo, "returned",
-        "Return this and revise the objective and the plan before you resubmit. The comments on those sections say what is missing.",
-    )
-    await _ensure_comment(
-        db, clarissa_note, gerardo, "comment",
-        "Put the urinalysis and temperature here. A positive leukocyte esterase and no fever belong in the objective.",
-        "O",
-    )
-    await _ensure_comment(
-        db, clarissa_note, gerardo, "comment",
-        "Name the drug, dose, and duration, and say it has to avoid sulfa. Add fluids and when to return.",
         "P",
     )
 
@@ -1690,6 +1624,7 @@ async def _more_demo(db, phar, daniel, clarissa, ana, gerardo, pharmacy, therapy
             diagnoses=[{"code": "E78.5", "label": "Hyperlipidemia, unspecified"}],
             routed_to_id=gerardo.id,
             signed_at=datetime(2026, 10, 3, 18, 10, tzinfo=timezone.utc),
+            created_at=datetime(2026, 10, 3, 17, 30, tzinfo=timezone.utc),
         )
         db.add(returned)
         await db.flush()
@@ -1919,6 +1854,150 @@ async def _simulations(db, instructor: User) -> None:
             clone.encounter_status = status
             clone.room = room
         await db.flush()
+
+
+# Clarissa Dominguez (student, PHAR 5320): two finished, graded assignments and one
+# assigned chart she has not started.
+CLARISSA = "clarissa.dominguez@miners.utep.edu"
+CLARISSA_DONE = (
+    {
+        "mrn": "TR-10112-CD",
+        "content": {
+            "reason": "Warfarin follow-up. INR 4.8 at today's check, goal 2.0–3.0.",
+            "med_experience": "Warfarin 5 mg every evening from a pillbox her daughter fills. No missed or extra doses. Ate a large serving of greens at a family dinner last weekend, then none since.",
+            "objective": "INR 4.8 (H), hemoglobin 11.4 g/dL (L, stable from 11.6). BP 128/76, pulse 82. Small forearm bruise, no other bleeding. Meds: warfarin, metoprolol tartrate, furosemide, levothyroxine. Allergy: aspirin (stomach upset).",
+            "dtp": "Safety: supratherapeutic INR without bleeding. Contributing factor: inconsistent vitamin K intake.",
+            "rationale": "INR between 4.5 and 10 with no bleeding: hold one dose and resume at a lower weekly dose. Vitamin K is not needed without bleeding.",
+            "recommendations": "1. Hold tonight's warfarin dose.\n2. Resume at 5 mg daily except 2.5 mg on Mondays and Fridays (30 mg/week, 14% lower).\n3. No change to other medicines.",
+            "monitoring": "Recheck INR in 5 days. Watch for dark stools, nosebleeds, or new bruising.",
+            "education": "Keep leafy greens steady week to week instead of avoiding them. Taught bleeding warning signs and when to call. Daughter updated the pillbox with the new schedule.",
+            "followup": "Anticoagulation clinic in 5 days for INR.",
+        },
+        "diagnoses": [
+            {"code": "R79.1", "label": "Abnormal coagulation profile"},
+            {"code": "Z79.01", "label": "Long term (current) use of anticoagulants"},
+        ],
+        "signed": datetime(2026, 9, 24, 10, 15, tzinfo=timezone.utc),
+        "cosigned": datetime(2026, 9, 25, 8, 40, tzinfo=timezone.utc),
+        "scores": [
+            ("s", 19, "Clear diet history that explains the high INR."),
+            ("o", 18, "Good. Trend the hemoglobin against the prior value in the note itself."),
+            ("a", 19, "Correct priority and a clear link to the vitamin K change."),
+            ("p", 18, "Dose change is right. Write the weekly total next to the daily schedule."),
+            ("safety", 20, "Allergy and bleeding check documented."),
+        ],
+        "overall": "Strong revision. Your hold-and-reduce plan matches the guideline, and the patient teaching was specific.",
+        "cosign_comment": "Co-signed. Good revision. The plan is specific and safe.",
+    },
+    {
+        "mrn": "TR-10030-CD",
+        "content": {
+            "reason": "Cholesterol follow-up. LDL 148 mg/dL and not on a statin.",
+            "med_experience": "Metformin 1000 mg twice daily, no missed doses. Declined a statin last year because a neighbor said statins ruin your muscles. No muscle pain now.",
+            "objective": "LDL 148 mg/dL (H, goal <100). BP 136/82, pulse 74. Type 2 diabetes since 2014. Former smoker, quit 2015. Mother had a stroke at 68.",
+            "dtp": "Indication: needs a statin for diabetes and age 40–75. Adherence risk: worry about muscle side effects.",
+            "rationale": "Diabetes at age 64 calls for at least a moderate-intensity statin. His family history and former smoking push toward high intensity, but he is worried about side effects, so start moderate and step up.",
+            "recommendations": "1. Start atorvastatin 20 mg once daily in the evening.\n2. Raise to 40 mg at the 6-week visit if he tolerates it and LDL is still above goal.",
+            "monitoring": "Fasting lipids in 6 weeks. Ask about muscle aches at every visit.",
+            "education": "True muscle problems are uncommon. Call if he has unexplained muscle pain or dark urine. Explained the stroke and heart attack risk reduction in plain terms.",
+            "followup": "Pharmacy clinic in 6 weeks with lipid results.",
+        },
+        "diagnoses": [
+            {"code": "E78.5", "label": "Hyperlipidemia, unspecified"},
+            {"code": "E11.9", "label": "Type 2 diabetes mellitus without complications"},
+        ],
+        "signed": datetime(2026, 10, 5, 14, 30, tzinfo=timezone.utc),
+        "cosigned": datetime(2026, 10, 6, 9, 10, tzinfo=timezone.utc),
+        "scores": [
+            ("s", 17, "Good capture of his statin concern. Add how many years he has had diabetes to the subjective."),
+            ("o", 17, "List his current medicines with doses in the objective."),
+            ("a", 18, "Correct indication and intensity reasoning."),
+            ("p", 17, "Good titration plan. Name the LDL goal in the plan, not only the labs."),
+            ("safety", 19, "Side-effect counseling was clear."),
+        ],
+        "overall": "Solid note. The intensity choice is well reasoned. Tighten the objective section next time.",
+        "cosign_comment": "Co-signed. Nice job addressing his statin worries.",
+    },
+)
+CLARISSA_OPEN = "TR-10057-CD"
+# Notes older than this came from earlier seeds. Newer ones are real demo work and are never touched.
+SEED_CUTOFF = datetime(2026, 11, 1, tzinfo=timezone.utc)
+CLARISSA_RETIRED = ("TR-CASE-MAYA-CD",)
+
+
+async def _clarissa_work(db, reviewer: User) -> None:
+    clarissa = await _user_by_email(db, CLARISSA)
+    pharmacy = await db.scalar(select(Discipline).where(Discipline.code == "pharmacy"))
+    if clarissa is None or pharmacy is None:
+        return
+    for item in CLARISSA_DONE:
+        chart = await db.scalar(select(Patient).where(Patient.mrn == item["mrn"], Patient.owner_id == clarissa.id))
+        if chart is None:
+            continue
+        await db.refresh(chart, attribute_names=["encounters"])
+        mine = (await db.scalars(
+            select(ClinicalNote).where(
+                ClinicalNote.patient_id == chart.id,
+                ClinicalNote.author_id == clarissa.id,
+                ClinicalNote.archived.is_(False),
+            ).order_by(ClinicalNote.created_at)
+        )).all()
+        if any(row.status == "cosigned" for row in mine):
+            continue  # already finished; leave anything newer alone
+        note = next((row for row in reversed(mine) if row.status != "draft"), None)
+        for row in mine:
+            if row is not note and (row.created_at is None or row.created_at < SEED_CUTOFF):
+                row.archived = True
+        if note is None:
+            note = ClinicalNote(
+                patient_id=chart.id, encounter_id=chart.encounter.id, template_id="pharmacy_mtm",
+                author_id=clarissa.id, discipline_id=pharmacy.id, mode="assessment",
+                created_at=item["signed"],
+            )
+            db.add(note)
+        note.status = "cosigned"
+        note.version = max(note.version or 1, 4)
+        note.content = item["content"]
+        note.diagnoses = item["diagnoses"]
+        note.routed_to_id = reviewer.id
+        note.signed_at = item["signed"]
+        note.cosigned_at = item["cosigned"]
+        note.cosigned_by_id = reviewer.id
+        note.body_locked = True
+        note.updated_at = item["cosigned"]
+        note.rubric_scores = {
+            "criteria": [
+                {"id": cid, "score": score, "max_points": 20, "feedback": feedback}
+                for cid, score, feedback in item["scores"]
+            ],
+            "overall_feedback": item["overall"],
+        }
+        await db.flush()
+        await _ensure_comment(db, note, reviewer, "cosigned", item["cosign_comment"])
+        chart.encounter_status = "Checked out"
+        for visit in chart.encounters:
+            if visit.closed_at is None:
+                visit.status = "Checked out"
+                visit.closed_at = item["cosigned"]
+    open_chart = await db.scalar(select(Patient).where(Patient.mrn == CLARISSA_OPEN, Patient.owner_id == clarissa.id))
+    if open_chart is not None:
+        drafts = (await db.scalars(
+            select(ClinicalNote).where(
+                ClinicalNote.patient_id == open_chart.id,
+                ClinicalNote.author_id == clarissa.id,
+                ClinicalNote.archived.is_(False),
+                ClinicalNote.created_at < SEED_CUTOFF,
+            )
+        )).all()
+        for row in drafts:
+            row.archived = True
+        if open_chart.encounter_status in PRE_VISIT:
+            open_chart.encounter_status = "In progress"
+    for mrn in CLARISSA_RETIRED:
+        extra = await db.scalar(select(Patient).where(Patient.mrn == mrn, Patient.owner_id == clarissa.id))
+        if extra is not None and extra.deleted_at is None:
+            extra.deleted_at = datetime.now(timezone.utc)
+    await db.flush()
 
 
 async def _ensure_cases(db, phar: Course, pt: Course, author: User) -> tuple[Patient, Patient]:
@@ -2160,6 +2239,7 @@ async def ensure_live_demo() -> None:
         maya, andre = await _ensure_cases(db, phar, pt, gerardo)
         await _demo_case_work(db, maya, andre, ana, clarissa, luis, gerardo, pharmacy, therapy)
         await _simulations(db, gerardo)
+        await _clarissa_work(db, gerardo)
         if already is None:
             await _deactivate_demo(db, noah, phar, student, gerardo)
         await db.commit()
