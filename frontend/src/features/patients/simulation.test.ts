@@ -75,13 +75,17 @@ describe("resolveVisitProgress", () => {
     expect(progress.steps.find((step) => step.id === "review")?.done).toBe(true);
   });
 
-  it("moves to chart then document after vitals", () => {
+  it("stays on vitals after unlock until the nurse continues", () => {
     const ready = patient({ simulationPhase: "ready" });
     const progress = resolveVisitProgress(ready, [], "u1");
-    expect(progress.current).toBe("chart");
-    expect(progress.cta?.action).toBe("mark-chart");
+    expect(progress.current).toBe("vitals");
+    expect(progress.cta?.action).toBe("mark-vitals");
 
-    const afterChart = resolveVisitProgress(ready, [], "u1", { chartChecked: true });
+    const afterVitals = resolveVisitProgress(ready, [], "u1", { vitalsConfirmed: true });
+    expect(afterVitals.current).toBe("chart");
+    expect(afterVitals.cta?.action).toBe("mark-chart");
+
+    const afterChart = resolveVisitProgress(ready, [], "u1", { vitalsConfirmed: true, chartChecked: true });
     expect(afterChart.current).toBe("document");
     expect(afterChart.cta?.href).toBe("/simulations/p1/notes/new");
   });

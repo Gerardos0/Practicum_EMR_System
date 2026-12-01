@@ -12,7 +12,7 @@ export interface VisitStep {
 export interface VisitProgress {
   steps: VisitStep[];
   current: VisitStepId;
-  cta: { label: string; href?: string; action?: "mark-reviewed" | "mark-chart" } | null;
+  cta: { label: string; href?: string; action?: "mark-reviewed" | "mark-vitals" | "mark-chart" } | null;
   waitingOnInstructor: boolean;
   closed: boolean;
 }
@@ -59,13 +59,16 @@ export function resolveVisitProgress(
   patient: Patient,
   notes: ClinicalNote[],
   userId: string,
-  local?: { reviewed?: boolean; chartChecked?: boolean },
+  local?: { reviewed?: boolean; vitalsConfirmed?: boolean; chartChecked?: boolean },
 ): VisitProgress {
   const phase = patient.simulationPhase ?? "waiting_vitals";
   const visitNote = notes.find((note) => (note.kind ?? "visit") === "visit");
   const pending = visitNote?.status === "pending_review";
   const closed = phase === "closed" || visitNote?.status === "cosigned";
-  const vitalsDone = phase !== "waiting_vitals";
+  const vitalsUnlocked = phase !== "waiting_vitals";
+  // Stay on vitals after the first entry so more vitals/lung sounds can be added.
+  const vitalsDone =
+    vitalsUnlocked && (Boolean(local?.vitalsConfirmed) || Boolean(visitNote) || pending || closed);
   // Review is informational and shown with vitals; do not block entry.
   const reviewed = true;
   const chartChecked = Boolean(local?.chartChecked) || Boolean(visitNote) || pending || closed;
@@ -92,7 +95,9 @@ export function resolveVisitProgress(
   } else if (pending) {
     cta = { label: "Waiting for instructor sign-off" };
   } else if (current === "vitals") {
-    cta = { label: "Add a vital below to continue" };
+    cta = vitalsUnlocked
+      ? { label: "Continue to chart review", action: "mark-vitals" }
+      : { label: "Add a vital below to continue" };
   } else if (current === "chart") {
     cta = { label: "Continue to documentation", action: "mark-chart" };
   } else if ((current === "document" || current === "submit") && noteAction) {
