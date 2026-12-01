@@ -1932,15 +1932,25 @@ RETIRED_PRACTICE = (
 )
 
 
+# Assigned charts of the extra roster students. Their notes are one-line filler that crowd
+# the instructor review queue, so the charts are hidden (soft-deleted, not removed). The
+# students stay on the roster for sim lab check-in.
+RETIRED_FILLER = (
+    "TR-X-WALKER", "TR-X-BAKER", "TR-X-ROMERO", "TR-X-KIM", "TR-X-TRAN", "TR-X-MILLER",
+    "TR-X-ACOSTA", "TR-X-JOHANSEN", "TR-X-DIAZ", "TR-X-SALAZAR", "TR-X-VEGA", "TR-X-CRUZ",
+    "TR-X-DELGADO", "TR-X-JACKSON", "TR-X-COLLINS", "TR-X-WRIGHT", "TR-X-LIU", "TR-X-PRICE",
+    "TR-X-NELSON", "TR-X-GALLEGOS", "TR-X-IBARRA", "TR-X-ORTIZ", "TR-X-SOTO", "TR-X-CHAVEZ",
+)
+
+
 async def _retire_clutter(db) -> None:
     when = datetime.now(timezone.utc)
-    rows = (await db.scalars(
-        select(Patient).where(
-            Patient.mrn.in_(RETIRED_PRACTICE), Patient.mode == "practice", Patient.deleted_at.is_(None),
-        )
-    )).all()
-    for row in rows:
-        row.deleted_at = when
+    for mrns, mode in ((RETIRED_PRACTICE, "practice"), (RETIRED_FILLER, "assessment")):
+        rows = (await db.scalars(
+            select(Patient).where(Patient.mrn.in_(mrns), Patient.mode == mode, Patient.deleted_at.is_(None))
+        )).all()
+        for row in rows:
+            row.deleted_at = when
     await db.flush()
 
 

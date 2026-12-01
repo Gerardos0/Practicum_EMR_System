@@ -97,3 +97,21 @@ async def test_demo_keeps_a_short_list_of_practice_charts(db_session):
         by_course.setdefault(code, set()).add(mrn)
     assert by_course["PHAR 5320"] == {"TR-20001", "TR-20003", "TR-20004", "TR-20005"}
     assert by_course["PHYT 6310"] == {"TR-20002", "TR-20021"}
+
+
+@pytest.mark.asyncio
+async def test_review_queue_has_no_one_line_filler(db_session):
+    from app.models.clinical import ClinicalNote
+
+    rows = (await db_session.execute(
+        select(Patient.mrn, ClinicalNote.content)
+        .join(Patient, Patient.id == ClinicalNote.patient_id)
+        .where(
+            Patient.deleted_at.is_(None),
+            ClinicalNote.archived.is_(False),
+            ClinicalNote.status.in_(["pending_review", "returned", "cosigned"]),
+        )
+    )).all()
+    assert rows
+    filler = {"Follow-up from last week.", "Student plan is too thin.", "Pain with the activity that brought them in.", "Still limited."}
+    assert [mrn for mrn, content in rows if set((content or {}).values()) & filler] == []
