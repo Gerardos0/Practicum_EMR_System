@@ -3,9 +3,9 @@ import {
   Alert, Box, Button, Divider, LinearProgress, Paper, Stack, TextField, Typography,
 } from "@mui/material";
 import { useNavigate, useParams } from "react-router-dom";
-import { commentOnNote, cosignNote, getNote, returnNote } from "../../api/notes";
+import { addCorrection, commentOnNote, cosignNote, getNote, returnNote } from "../../api/notes";
 import { getPatient } from "../../api/patients";
-import { getChartGradingGuide, releaseChartAnswerKey } from "../../api/cases";
+import { getChartGradingGuide } from "../../api/cases";
 import { useSession } from "../auth/useSession";
 import { can } from "../../utils/permissions";
 import { useAsync } from "../../utils/useAsync";
@@ -33,8 +33,6 @@ export default function NoteReviewPage() {
   const [comment, setComment] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [releaseBusy, setReleaseBusy] = useState(false);
-  const [releaseNote, setReleaseNote] = useState("");
 
   const load = useAsync(async () => {
     const note = await getNote(activeRole, noteId);
@@ -120,40 +118,29 @@ export default function NoteReviewPage() {
               load.setData({ note: updated, patient });
             } : undefined}
           />
-          {note.addenda.length > 0 && (<><Divider sx={{ my: 3 }} /><Addenda items={note.addenda} /></>)}
+          {(note.addenda.length > 0 || (canReview && (pending || note.status === "returned" || note.status === "cosigned"))) && (
+            <>
+              <Divider sx={{ my: 3 }} />
+              <Addenda
+                items={note.addenda}
+                mode="correction"
+                onAdd={canReview && (pending || note.status === "returned" || note.status === "cosigned")
+                  ? async (body) => {
+                    const updated = await addCorrection(activeRole, note.id, body);
+                    load.setData({ note: updated, patient });
+                  }
+                  : undefined}
+              />
+            </>
+          )}
         </Paper>
 
         <Paper sx={{ p: 2.5, position: { lg: "sticky" }, top: { lg: 88 }, gridColumn: { md: "2", lg: "2" } }}>
           <AnswerKeyPanel role={activeRole} patientId={patient.id} />
-          {note.status === "cosigned" && (
-            <Stack spacing={1} sx={{ mt: 2 }}>
-              {releaseNote && <Alert severity="success">{releaseNote}</Alert>}
-              <Button
-                variant="outlined"
-                size="small"
-                disabled={releaseBusy}
-                onClick={async () => {
-                  setReleaseBusy(true);
-                  setReleaseNote("");
-                  setError("");
-                  try {
-                    await releaseChartAnswerKey(activeRole, patient.id);
-                    setReleaseNote("Answer key released. The student can read it on this chart.");
-                  } catch (e) {
-                    setError((e as Error).message);
-                  } finally {
-                    setReleaseBusy(false);
-                  }
-                }}
-              >
-                Release answer key to student
-              </Button>
-              <Typography variant="caption" color="text.secondary">
-                Students see the key only after co-sign and this release.
-              </Typography>
-            </Stack>
-          )}
-          {note.status !== "cosigned" && <TriggersPanel role={activeRole} patientId={patient.id} />}
+          <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1 }}>
+            The answer key is shared by this case's instructors. Students never see it.
+          </Typography>
+          <TriggersPanel role={activeRole} patientId={patient.id} />
         </Paper>
 
         <Stack spacing={2} sx={{ position: { lg: "sticky" }, top: { lg: 88 }, gridColumn: { xs: "1", md: "1 / -1", lg: "3" } }}>

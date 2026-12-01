@@ -79,8 +79,9 @@ export async function commentOnNote(
   return request<ClinicalNote>(`/notes/${id}/comments`, { method: "POST", query: { role }, json: body });
 }
 
-export async function instructorEditNote(role: Role, id: string, patch: DraftPatch): Promise<ClinicalNote> {
-  return request<ClinicalNote>(`/notes/${id}/instructor-edit`, { method: "PATCH", query: { role }, json: patch });
+/** Instructor correction: saved as an addendum under the instructor's name. The student's text stays as signed. */
+export async function addCorrection(role: Role, id: string, body: string): Promise<ClinicalNote> {
+  return request<ClinicalNote>(`/notes/${id}/corrections`, { method: "POST", query: { role }, json: { body } });
 }
 
 export async function saveScores(
@@ -104,8 +105,10 @@ export interface QueueItem {
   patient: Patient;
 }
 
-export async function listReviewQueue(courseId: string, role: Role): Promise<QueueItem[]> {
-  return request<QueueItem[]>("/review-queue", { query: { course_id: courseId, role } });
+export type ReviewScope = "mine" | "all";
+
+export async function listReviewQueue(courseId: string, role: Role, scope: ReviewScope = "mine"): Promise<QueueItem[]> {
+  return request<QueueItem[]>("/review-queue", { query: { course_id: courseId, role, scope } });
 }
 
 export interface GradeCriterion {

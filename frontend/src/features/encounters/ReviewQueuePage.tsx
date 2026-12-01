@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import {
-  Alert, Box, Button, LinearProgress, Paper, Typography,
+  Alert, Box, Button, LinearProgress, Paper, ToggleButton, ToggleButtonGroup, Typography,
 } from "@mui/material";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { listReviewQueue } from "../../api/notes";
+import { listReviewQueue, type ReviewScope } from "../../api/notes";
 import { useSession } from "../auth/useSession";
 import { formatDateTime } from "../../utils/format";
 import { useAsync } from "../../utils/useAsync";
@@ -53,7 +53,10 @@ export default function ReviewQueuePage({ scope = "class" }: Props) {
     setFlash(incoming);
   }
   const filter = tabFromSearch(params.get("status"));
-  const queue = useAsync(() => listReviewQueue(courseId, activeRole), [courseId, activeRole]);
+  // Whose notes: routed to me, or every assessment note in the course (Phase 1). Separate from the
+  // class/simulation split, which decides which page the note belongs on.
+  const routing: ReviewScope = params.get("scope") === "all" ? "all" : "mine";
+  const queue = useAsync(() => listReviewQueue(courseId, activeRole, routing), [courseId, activeRole, routing]);
 
   useEffect(() => {
     if (!incoming) return;
@@ -71,11 +74,35 @@ export default function ReviewQueuePage({ scope = "class" }: Props) {
 
   return (
     <Box>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        {scope === "simulation"
-          ? "Notes students wrote during a simulation. Class assignments are in the Review queue."
-          : "Assessment notes routed to you. Simulation notes are on the Simulation page. Scores you save stay on the note."}
-      </Typography>
+      <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 1.5, mb: 2 }}>
+        <Typography variant="body2" color="text.secondary">
+          {scope === "simulation"
+            ? "Notes students wrote during a simulation. Class assignments are in the Review queue."
+            : routing === "mine"
+              ? "Assessment notes routed to you. Simulation notes are on the Simulation page."
+              : "Every assessment note in this course, whichever instructor it was routed to."}
+          {" "}Scores you save stay on the note. Students do not see them.
+        </Typography>
+        {scope !== "simulation" && (
+          <ToggleButtonGroup
+            size="small"
+            exclusive
+            value={routing}
+            aria-label="Which notes to show"
+            sx={{ "& .MuiToggleButton-root": { color: "text.primary" }, "& .MuiToggleButton-root.Mui-selected": { fontWeight: 700 } }}
+            onChange={(_, value: ReviewScope | null) => {
+              if (!value) return;
+              const next = new URLSearchParams(params);
+              if (value === "all") next.set("scope", "all");
+              else next.delete("scope");
+              setParams(next, { replace: true });
+            }}
+          >
+            <ToggleButton value="mine">Routed to me</ToggleButton>
+            <ToggleButton value="all">All course notes</ToggleButton>
+          </ToggleButtonGroup>
+        )}
+      </Box>
 
       {flash && (
         <Alert severity="success" onClose={() => setFlash("")} sx={{ mb: 2 }}>{flash}</Alert>

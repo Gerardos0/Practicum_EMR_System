@@ -100,7 +100,7 @@ export default function PatientBanner({ patient: p, onEditStatus, compact, extra
               Patient profile
             </Typography>
           )}
-          <Typography component={compact ? "p" : "h1"} variant={compact ? "h6" : "h5"} sx={{ color: utep.navy, lineHeight: 1.2 }}>
+          <Typography component={compact ? "p" : "h2"} variant={compact ? "h6" : "h5"} sx={{ color: utep.navy, lineHeight: 1.2 }}>
             {p.lastName}, {p.firstName}
             {p.preferredName && (
               <Typography component="span" variant="body1" color="text.secondary"> ({p.preferredName})</Typography>

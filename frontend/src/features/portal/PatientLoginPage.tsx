@@ -72,7 +72,7 @@ export default function PatientLoginPage() {
             </Stack>
           </Box>
           <Stack spacing={1} sx={{ mt: 2.5 }}>
-            <Typography variant="body2"><Link component={RouterLink} to="/portal/signup">New patient? Create your account</Link></Typography>
+            <Typography variant="body2" color="text.secondary">Portal accounts are set up by your administrator.</Typography>
             <Typography variant="body2" color="text.secondary">Forgot your password? Contact your administrator.</Typography>
             <Typography variant="body2"><Link component={RouterLink} to="/">Students and staff sign in here</Link></Typography>
           </Stack>

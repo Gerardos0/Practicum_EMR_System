@@ -192,7 +192,7 @@ async def test_later_lock_edits_do_not_change_assigned_charts(client):
 
 
 @pytest.mark.asyncio
-async def test_case_rubric_falls_back_to_the_course_and_hides_scores(client):
+async def test_case_rubric_falls_back_to_the_course_students_see_it_but_not_scores(client):
     instructor, instructor_session = await login(client, "gerardo.sillas@utep.edu")
     student, me = await login(client, "daniel.reyes@miners.utep.edu")
     course = await course_id(client, instructor, "PHAR 5320")
@@ -211,8 +211,9 @@ async def test_case_rubric_falls_back_to_the_course_and_hides_scores(client):
         params={"role": "student"},
     )
     assert fallback.status_code == 200, fallback.text
-    assert fallback.json()["criteria"] == []
-    assert fallback.json()["file_name"] is None
+    # Sprint 3, Team 2 Q4: students may see the rubric; the case has none, so the course rubric shows.
+    assert [item["label"] for item in fallback.json()["criteria"]] == ["Course criterion"]
+    assert fallback.json()["source"] == "course"
     assert "rubricScores" not in fallback.json()
 
     subjective = await _create(client, instructor, course, lastName="SubjectiveCase")
@@ -238,8 +239,8 @@ async def test_case_rubric_falls_back_to_the_course_and_hides_scores(client):
     right_guide = await client.get(
         f"/api/v1/patients/{right['id']}/grading-guide", headers=ana, params={"role": "student"},
     )
-    assert left_guide.json()["criteria"] == []
-    assert right_guide.json()["criteria"] == []
+    assert [item["label"] for item in left_guide.json()["criteria"]] == ["Subjective"]
+    assert [item["label"] for item in right_guide.json()["criteria"]] == ["Plan"]
     staff_guide = await client.get(
         f"/api/v1/patients/{left['id']}/grading-guide", headers=instructor, params={"role": "instructor"},
     )

@@ -15,6 +15,15 @@ from app.services.note_crypto import reveal_content, reveal_text
 from app.services.sig import medication_sig
 
 
+
+def _camel_keys(values: dict | None) -> dict:
+    """Free-form JSON (flowsheet details) isn't covered by the schema's camelCase aliases."""
+    out = {}
+    for key, value in (values or {}).items():
+        head, *rest = key.split("_")
+        out[head + "".join(part.capitalize() for part in rest)] = value
+    return out
+
 def _age(dob: date) -> int:
     today = date.today()
     return today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day))
@@ -79,7 +88,7 @@ def patient_out(patient: Patient, *, owner_name: str | None, viewer_role: str | 
                 "severity": a.severity,
                 "category": a.category,
             }
-            for a in patient.allergies
+            for a in patient.recorded_allergies
         ],
         "medications": [
             {
@@ -103,6 +112,10 @@ def patient_out(patient: Patient, *, owner_name: str | None, viewer_role: str | 
                 "generic_name": m.generic_name,
                 "brand_names": list(m.brand_names or []),
                 "flags": list(m.flags or []),
+                "reconcile_status": m.reconcile_status,
+                "reconcile_note": m.reconcile_note,
+                "reconciled_at": m.reconciled_at,
+                "reconciled_by_name": m.reconciled_by_name,
             }
             for m in patient.medications
             if m.status != "entered_in_error"
@@ -118,7 +131,7 @@ def patient_out(patient: Patient, *, owner_name: str | None, viewer_role: str | 
                 "unit": lab.unit,
                 "reference_range": lab.reference_range,
                 "flag": lab.flag,
-                "collected_at": lab.collected_at,
+                "collected_at": lab.collected_at, "order_id": str(lab.order_id) if lab.order_id else None,
             }
             for lab in patient.labs
         ],
@@ -145,6 +158,38 @@ def patient_out(patient: Patient, *, owner_name: str | None, viewer_role: str | 
                 "status": row.status or "recorded",
             }
             for row in patient.lung_sounds
+            if viewer_role != "student" or (row.status or "recorded") != "entered_in_error"
+        ],
+        "immunizations": [
+            {
+                "id": str(row.id),
+                "vaccine": row.vaccine,
+                "administered_on": row.administered_on,
+                "dose": row.dose,
+                "notes": row.notes,
+                "recorded_by_name": row.recorded_by_name,
+                "status": row.status or "recorded",
+            }
+            for row in patient.immunizations
+            if viewer_role != "student" or (row.status or "recorded") != "entered_in_error"
+        ],
+        "therapy_records": [
+            {
+                "id": str(row.id),
+                "encounter_id": str(row.encounter_id) if row.encounter_id else None,
+                "kind": row.kind,
+                "category": row.category,
+                "label": row.label,
+                "side": row.side,
+                "value": row.value,
+                "unit": row.unit,
+                "details": _camel_keys(row.details),
+                "notes": row.notes,
+                "recorded_at": row.recorded_at,
+                "recorded_by_name": row.recorded_by_name,
+                "status": row.status or "recorded",
+            }
+            for row in patient.therapy_records
             if viewer_role != "student" or (row.status or "recorded") != "entered_in_error"
         ],
         "section_locks": locks_or_default(patient.section_locks),
@@ -182,6 +227,10 @@ def patient_out(patient: Patient, *, owner_name: str | None, viewer_role: str | 
                 "closed_at": row.closed_at,
                 "checked_in_at": row.checked_in_at,
                 "checked_in_by_name": row.checked_in_by_name,
+                "allergies_reviewed_at": row.allergies_reviewed_at,
+                "allergies_reviewed_by_name": row.allergies_reviewed_by_name,
+                "meds_reviewed_at": row.meds_reviewed_at,
+                "meds_reviewed_by_name": row.meds_reviewed_by_name,
                 "current": bool(
                     encounter is not None
                     and row.id == encounter.id
@@ -253,6 +302,7 @@ def note_out(note: ClinicalNote, *, include_scores: bool = False) -> dict:
                 "author_name": full_name(item.author),
                 "body": reveal_text(item.body, item.body_cipher),
                 "created_at": item.created_at,
+                "by_instructor": item.author_id != note.author_id,
             }
             for item in sorted(note.addenda, key=lambda item: item.created_at)
         ],
@@ -271,12 +321,21 @@ def authored_case_out(patient: Patient) -> dict:
     return payload
 
 
-def appointment_out(row: Appointment) -> dict:
-    return {"id": str(row.id), "patient_id": str(row.patient_id), "when": row.when, "kind": row.kind, "with_whom": row.with_whom}
-
-
-def referral_out(row: Referral) -> dict:
+def appointment_out(row: Appointment, created_by_name: str | None = None) -> dict:
     return {
+        "id": str(row.id),
+        "patient_id": str(row.patient_id),
+        "when": row.when,
+        "kind": row.kind,
+        "with_whom": row.with_whom,
+        "status": row.status or "scheduled",
+        "notes": row.notes,
+        "created_by_name": created_by_name,
+    }
+
+
+def referral_out(row: Referral, patient=None) -> dict:
+    payload = {
         "id": str(row.id),
         "patient_id": str(row.patient_id),
         "to_discipline": row.to_discipline.code,
@@ -284,7 +343,15 @@ def referral_out(row: Referral) -> dict:
         "urgency": row.urgency,
         "created_by_name": full_name(row.created_by),
         "created_at": row.created_at,
+        "status": row.status or "sent",
+        "response_note": row.response_note,
+        "responded_by_name": full_name(row.responded_by) if row.responded_by else None,
+        "responded_at": row.responded_at,
     }
+    if patient is not None:
+        payload["patient_name"] = f"{patient.last_name}, {patient.first_name}"
+        payload["patient_mrn"] = patient.mrn
+    return payload
 
 
 async def user_out(db, user: User) -> dict:
@@ -307,6 +374,10 @@ async def user_out(db, user: User) -> dict:
 
         course_ids = [str(item) for item in (await db.scalars(select(Course.id))).all()]
         roles.append({"role": "admin", "discipline": None, "course_ids": sorted(course_ids)})
+    from app.services.access import ROLE_PERMISSIONS
+
+    for item in roles:
+        item["permissions"] = sorted(ROLE_PERMISSIONS.get(item["role"], []))
     return {
         "id": str(user.id),
         "full_name": full_name(user),

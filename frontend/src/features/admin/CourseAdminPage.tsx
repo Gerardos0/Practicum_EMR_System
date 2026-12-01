@@ -9,6 +9,7 @@ import { useAsync } from "../../utils/useAsync";
 import { useSession } from "../auth/useSession";
 import { usePageHeading } from "../../components/usePageHeading";
 import NoteTemplateAuthor from "../encounters/components/NoteTemplateAuthor";
+import SimRoomsAdmin from "./SimRoomsAdmin";
 
 const statusTone: Record<CourseStatus, "default" | "info" | "success" | "warning"> = {
   planned: "info",
@@ -210,6 +211,16 @@ export default function CourseAdminPage() {
             catch (e) { setError((e as Error).message); }
           }}>Download Excel</Button>
         </Stack>
+      </Paper>
+      <SimRoomsAdmin />
+      <Paper sx={{ p: 2.5, borderRadius: "16px" }}>
+        <Typography component="h2" variant="h6">How long records are kept</Typography>
+        <Typography variant="body2" color="text.secondary">
+          A student keeps one account for the whole program. When a student graduates or leaves, archive the account
+          on the People page. Archived accounts and their work are kept for two years; after that an administrator can
+          purge them. Archived classes stay read-only and can be retrieved at any time. Nothing in a chart is deleted:
+          corrections are marked entered in error.
+        </Typography>
       </Paper>
       <NoteTemplateAuthor role="admin" />
     </Stack>

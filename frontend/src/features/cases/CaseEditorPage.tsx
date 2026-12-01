@@ -57,6 +57,7 @@ interface Draft {
   labs: Record<string, string>[];
   vitals: Record<string, string>[];
   lungSounds: Record<string, string>[];
+  immunizations: Record<string, string>[];
   sectionLocks: Record<string, boolean>;
   prefillSections: string[];
   unit: string;
@@ -69,6 +70,8 @@ const STUDENT_SECTIONS = [
   ["allergies", "Allergies"],
   ["vitals", "Vitals"],
   ["lung_sounds", "Lung sounds"],
+  ["immunizations", "Immunizations"],
+  ["therapy", "Rehab flowsheet (PT)"],
   ["labs", "Labs"],
   ["diagnoses", "Diagnoses"],
   ["medical_history", "Past medical history"],
@@ -84,10 +87,11 @@ const PREFILL = [
   ["history", "History"],
   ["medications", "Medications"],
   ["diagnoses", "Diagnoses"],
+  ["therapy", "Rehab flowsheet (PT measures, treatment, goals)"],
 ] as const;
 
 const DEFAULT_LOCKS: Record<string, boolean> = {
-  medications: false, allergies: false, vitals: false, lung_sounds: false, labs: false,
+  medications: false, allergies: false, vitals: false, lung_sounds: false, immunizations: false, therapy: false, labs: false,
   diagnoses: true, medical_history: true, surgical_history: true, chief_complaint: true,
 };
 
@@ -99,7 +103,7 @@ function emptyDraft(): Draft {
     emergencyContactName: "", emergencyContactPhone: "", emergencyContactRelationship: "",
     codeStatus: "Full code", advanceDirectiveNotes: "", hipaaOnFile: true, hipaaNote: "",
     encounterType: "Office visit", careSetting: "Outpatient", lifecycle: "Active", encounterStatus: "Scheduled",
-    program: "", allergies: [], medications: [], problems: [], labs: [], vitals: [], lungSounds: [],
+    program: "", allergies: [], medications: [], problems: [], labs: [], vitals: [], lungSounds: [], immunizations: [],
     sectionLocks: { ...DEFAULT_LOCKS }, prefillSections: [], unit: "", room: "", bed: "",
   };
 }
@@ -158,6 +162,9 @@ function draftFrom(item: AuthoredCase): Draft {
     lungSounds: (item.lungSounds ?? []).map((s) => row({
       location: s.location, finding: s.finding, notes: s.notes ?? "",
     })),
+    immunizations: (item.immunizations ?? [])
+      .filter((i) => (i.status ?? "recorded") === "recorded")
+      .map((i) => row({ vaccine: i.vaccine, administeredOn: (i.administeredOn ?? "").slice(0, 10), dose: i.dose ?? "", notes: i.notes ?? "" })),
     sectionLocks: { ...DEFAULT_LOCKS, ...(item.sectionLocks ?? {}) },
     prefillSections: item.prefillSections ?? [],
     unit: item.unit ?? "",
@@ -250,6 +257,12 @@ export default function CaseEditorPage() {
       lungSounds: draft.lungSounds.filter((r) => r.location.trim() && r.finding.trim()).map((r) => ({
         location: r.location,
         finding: r.finding,
+        notes: r.notes.trim() || undefined,
+      })),
+      immunizations: draft.immunizations.filter((r) => r.vaccine.trim()).map((r) => ({
+        vaccine: r.vaccine.trim(),
+        administeredOn: r.administeredOn || undefined,
+        dose: r.dose.trim() || undefined,
         notes: r.notes.trim() || undefined,
       })),
       sectionLocks: draft.sectionLocks,
@@ -521,6 +534,18 @@ export default function CaseEditorPage() {
           columns={[
             { key: "location", label: "Location", type: "select", options: ["RUL", "RML", "RLL", "LUL", "LLL"] },
             { key: "finding", label: "Finding", type: "select", options: ["clear", "crackles", "wheeze", "diminished", "rhonchi", "other"] },
+            { key: "notes", label: "Notes" },
+          ]}
+        />
+      </Paper>
+      <Paper sx={{ p: { xs: 2, md: 2.5 }, overflowX: "auto" }}>
+        <EditableTable
+          label="Immunizations" addLabel="immunization" rows={draft.immunizations} onChange={(immunizations) => set({ immunizations })}
+          blank={{ vaccine: "", administeredOn: "", dose: "", notes: "" }}
+          columns={[
+            { key: "vaccine", label: "Vaccine" },
+            { key: "administeredOn", label: "Date given", type: "date" },
+            { key: "dose", label: "Dose / series" },
             { key: "notes", label: "Notes" },
           ]}
         />

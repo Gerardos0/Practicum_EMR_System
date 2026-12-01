@@ -5,6 +5,8 @@ SECTION_IDS = (
     "allergies",
     "vitals",
     "lung_sounds",
+    "immunizations",
+    "therapy",
     "labs",
     "diagnoses",
     "medical_history",
@@ -19,6 +21,8 @@ DEFAULT_SECTION_LOCKS: dict[str, bool] = {
     "allergies": False,
     "vitals": False,
     "lung_sounds": False,
+    "immunizations": False,
+    "therapy": False,
     "labs": False,
     "diagnoses": True,
     "medical_history": True,
@@ -37,6 +41,7 @@ PREFILL_OPTIONS = (
     "history",
     "medications",
     "diagnoses",
+    "therapy",
 )
 
 ALLERGY_CATEGORIES = ("medication", "food", "environmental")

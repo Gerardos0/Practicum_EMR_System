@@ -127,7 +127,8 @@ def may_read_note(role: str, memberships: list[CourseMembership], course_id: uui
     """Protected and psychiatry notes stay with the same discipline, or with an admin.
 
     A teaching seat with no discipline still covers the course. That keeps instructors
-    who are not pinned to one profession able to open a protected note.
+    who are not pinned to one profession able to open a protected note. Students never
+    open them, including their own (team decision, commit 3f0220a).
     """
     kind = getattr(note, "sensitivity", None) or "standard"
     protected = kind in {"psychiatry", "protected"} or bool(getattr(note, "sensitive", False))

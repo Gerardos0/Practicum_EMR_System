@@ -7,13 +7,13 @@ from tests.test_workflows import course_id, login
 
 
 @pytest.mark.asyncio
-async def test_courses_split_pharmacy_and_nursing(client):
+async def test_courses_split_pharmacy_and_physical_therapy(client):
     instructor, _ = await login(client, "gerardo.sillas@utep.edu")
     response = await client.get("/api/v1/courses", headers=instructor)
     assert response.status_code == 200, response.text
     tracks = {row["code"]: row["track"] for row in response.json()}
     assert tracks["PHAR 5320"] == "pharmacy"
-    assert tracks["PHYT 6310"] == "nursing"
+    assert tracks["PHYT 6310"] == "physical_therapy"
 
 
 @pytest.mark.asyncio

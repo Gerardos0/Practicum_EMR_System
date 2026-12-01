@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clinical_sections import LUNG_SOUND_FINDINGS, LUNG_SOUND_LOCATIONS, locks_or_default, prefill_or_default
-from app.models.clinical import CaseAnswerKey, Course, Encounter, Patient, current_encounter, make_encounter
+from app.models.clinical import CHART_COLLECTIONS, CaseAnswerKey, Course, Encounter, Patient, current_encounter, make_encounter
 from app.models.user import User
 from app.schemas.clinical import CaseIn
 from app.services.audit import log_event
@@ -111,7 +111,7 @@ async def create_case(
     await db.flush()
     await db.refresh(
         patient,
-        attribute_names=["allergies", "medications", "problems", "labs", "vitals", "lung_sounds", "encounters"],
+        attribute_names=list(CHART_COLLECTIONS),
     )
     await _replace_children(db, patient, _children(body))
     patient.updated_at = utcnow()
@@ -140,7 +140,7 @@ async def update_case(
     _validate(body)
     await db.refresh(
         patient,
-        attribute_names=["allergies", "medications", "problems", "labs", "vitals", "lung_sounds", "encounters"],
+        attribute_names=list(CHART_COLLECTIONS),
     )
     patient.first_name = body.first_name.strip()
     patient.last_name = body.last_name.strip()
@@ -317,6 +317,18 @@ def _children(body: CaseIn) -> dict:
             for row in body.lung_sounds
             if row.location.strip() and row.finding.strip()
         ],
+        "immunizations": [
+            {
+                "vaccine": row.vaccine.strip(),
+                "administered_on": row.administered_on.isoformat() if row.administered_on else None,
+                "dose": _blank(row.dose),
+                "notes": _blank(row.notes),
+                "recorded_by_name": "Chart baseline",
+                "status": "recorded",
+            }
+            for row in body.immunizations
+            if row.vaccine.strip()
+        ],
     }
 
 
@@ -461,7 +473,7 @@ async def copy_case(
     await ensure_destination_open(db, destination_id)
     await db.refresh(
         patient,
-        attribute_names=["allergies", "medications", "problems", "labs", "vitals", "lung_sounds", "encounters"],
+        attribute_names=list(CHART_COLLECTIONS),
     )
     clone = Patient(
         mrn=await _unique_case_mrn(db),
@@ -553,9 +565,9 @@ async def ensure_destination_open(db: AsyncSession, course_id: uuid.UUID) -> Non
 
 
 async def _copy_children(db: AsyncSession, source: Patient, clone: Patient) -> None:
-    from app.models.clinical import Allergy, LabResult, LungSound, Medication, Problem, Vital
+    from app.models.clinical import Allergy, Immunization, LabResult, LungSound, Medication, Problem, Vital
 
-    for item in source.allergies:
+    for item in source.recorded_allergies:
         db.add(Allergy(
             patient_id=clone.id, substance=item.substance, reaction=item.reaction,
             severity=item.severity, category=item.category,
@@ -589,14 +601,17 @@ async def _copy_children(db: AsyncSession, source: Patient, clone: Patient) -> N
             patient_id=clone.id, location=item.location, finding=item.finding, notes=item.notes,
             recorded_at=item.recorded_at, recorded_by_name=item.recorded_by_name, status=item.status or "recorded",
         ))
+    for item in source.immunizations:
+        db.add(Immunization(
+            patient_id=clone.id, vaccine=item.vaccine, administered_on=item.administered_on, dose=item.dose,
+            notes=item.notes, recorded_by_name=item.recorded_by_name, status=item.status or "recorded",
+        ))
 
 
 async def _reload(db: AsyncSession, patient: Patient) -> Patient:
     await db.flush()
     await db.refresh(
         patient,
-        attribute_names=[
-            "owner", "created_by", "allergies", "medications", "problems", "labs", "vitals", "lung_sounds", "encounters",
-        ],
+        attribute_names=["owner", "created_by", *CHART_COLLECTIONS],
     )
     return patient

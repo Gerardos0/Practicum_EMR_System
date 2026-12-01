@@ -34,7 +34,7 @@ def _labs_block(patient: Patient) -> str:
 
 
 def _history_block(patient: Patient) -> str:
-    allergies = patient.allergies or []
+    allergies = patient.recorded_allergies
     if allergies:
         allergy = "; ".join(
             f"{a.substance} ({a.category})" + (f" {a.reaction}" if a.reaction else "") for a in allergies
@@ -57,6 +57,47 @@ def _history_block(patient: Patient) -> str:
     )
 
 
+def _side(value: str | None) -> str:
+    return {"left": "L ", "right": "R ", "bilateral": "B "}.get(value or "", "")
+
+
+def therapy_blocks(patient: Patient) -> dict[str, str]:
+    """PT flowsheet as note text: this visit's measures and treatment, goal status, and the plan of care."""
+    visit = patient.encounter
+    rows = [row for row in (patient.therapy_records or []) if (row.status or "recorded") == "recorded"]
+    this_visit = [row for row in rows if visit is not None and row.encounter_id == visit.id]
+    measures = [row for row in this_visit if row.kind == "measure"]
+    measure_text = "; ".join(
+        f"{_side(row.side)}{row.label}: {row.value}{(' ' + row.unit) if row.unit else ''}" for row in measures
+    )
+    treatments = [row for row in this_visit if row.kind == "treatment"]
+    minutes = sum(int((row.details or {}).get("minutes") or 0) for row in treatments)
+    treatment_text = "; ".join(
+        f"{row.label} ({(row.details or {}).get('minutes') or 0} min)" for row in treatments
+    )
+    if treatment_text:
+        treatment_text += f". Total treatment time {minutes} min."
+    goals = [row for row in rows if row.kind == "goal"]
+    goal_text = "\n".join(
+        f"{'LTG' if (row.details or {}).get('term') == 'long' else 'STG'}: {row.label} - "
+        f"{str((row.details or {}).get('progress') or 'not_started').replace('_', ' ')}"
+        for row in goals
+    )
+    plan = next((row for row in reversed(rows) if row.kind == "plan"), None)
+    plan_text = ""
+    if plan is not None:
+        d = plan.details or {}
+        parts = [
+            d.get("frequency") and f"Frequency {d['frequency']}",
+            d.get("duration_weeks") and f"for {d['duration_weeks']} weeks",
+            d.get("prognosis") and f"prognosis {d['prognosis'].lower()}",
+        ]
+        plan_text = ", ".join(part for part in parts if part)
+        if d.get("interventions"):
+            plan_text = f"{plan_text}. Planned: {d['interventions']}" if plan_text else f"Planned: {d['interventions']}"
+    return {"measures": measure_text, "interventions": treatment_text, "goals": goal_text, "plan": plan_text}
+
+
 _TEMPLATE_FIELDS: dict[str, set[str]] = {
     "pharmacy_soap": {"subjective", "objective", "assessment", "plan"},
     "sbar": {"situation", "background", "assessment", "recommendation"},
@@ -69,6 +110,12 @@ _TEMPLATE_FIELDS: dict[str, set[str]] = {
     "pt_daily_soap": {
         "visit_number", "subjective", "measures", "interventions", "dx", "progress",
         "plan", "goals",
+    },
+    "ot_daily_soap": {
+        "visit_number", "subjective", "measures", "interventions", "dx", "progress", "plan", "goals",
+    },
+    "slp_treatment_note": {
+        "subjective", "measures", "interventions", "dx", "progress", "recommendations", "plan", "goals",
     },
     "general_soap": {
         "cc", "hpi", "history", "ros", "exam", "dx", "rationale", "plan", "disposition",
@@ -128,4 +175,12 @@ def prefill_from_patient(template_id: str, patient: Patient) -> dict[str, Any]:
         put("history", _history_block(patient))
     if meds:
         put("med_experience", meds)
+    if "therapy" in enabled:
+        blocks = therapy_blocks(patient)
+        if blocks["measures"]:
+            draft.pop("measures", None)
+            put("measures", ". ".join(part for part in (blocks["measures"], vitals) if part))
+        put("interventions", blocks["interventions"])
+        put("goals", blocks["goals"])
+        put("plan", blocks["plan"])
     return draft

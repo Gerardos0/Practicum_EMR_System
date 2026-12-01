@@ -37,6 +37,11 @@ export async function updatePatientStatus(role: Role, id: string, patch: Partial
   return request<Patient>(`/patients/${id}/status`, { method: "PATCH", query: { role }, json: patch });
 }
 
+/** Rooming: mark allergies or medications as reviewed with the patient on the current visit. */
+export async function markVisitReview(role: Role, id: string, section: "allergies" | "medications"): Promise<Patient> {
+  return request<Patient>(`/patients/${id}/visit/review`, { method: "POST", query: { role }, json: { section } });
+}
+
 export async function startVisit(role: Role, id: string): Promise<Patient> {
   return request<Patient>(`/patients/${id}/encounters`, { method: "POST", query: { role } });
 }

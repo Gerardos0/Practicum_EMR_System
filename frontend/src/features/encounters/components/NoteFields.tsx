@@ -1,7 +1,6 @@
-import { useEffect, useState } from "react";
-import { Autocomplete, Box, Button, Chip, InputAdornment, LinearProgress, Stack, TextField, Typography } from "@mui/material";
+import { useState } from "react";
+import { Box, Button, InputAdornment, LinearProgress, Stack, TextField, Typography } from "@mui/material";
 import type { IcdCode, NoteComment, NoteTemplateId, Patient } from "../../../types";
-import { searchIcd10 } from "../../../api/reference";
 import { listNoteTemplates } from "../../../api/templates";
 import { useSession } from "../../auth/useSession";
 import { useAsync } from "../../../utils/useAsync";
@@ -188,21 +187,9 @@ function Field({
   }
 
   if (f.kind === "icd10") {
-    if (structured) return <AssessmentEditor diagnoses={diagnoses} readOnly={readOnly} onDiagnoses={onDiagnoses} chartDiagnoses={chartDiagnoses(patient)} />;
-    if (readOnly) {
-      return (
-        <ReadBlock label={f.label}>
-          {diagnoses.length ? diagnoses.map((d) => <Typography key={d.code} variant="body2"><b>{d.code}</b> {d.label}{d.rationale ? ` — ${d.rationale}` : ""}</Typography>) : null}
-        </ReadBlock>
-      );
-    }
-    return (
-      <IcdSearch
-        id={`field-${f.id}`} label={label} value={diagnoses} error={error}
-        chartDiagnoses={chartDiagnoses(patient)}
-        onChange={(next) => onDiagnoses?.(next)}
-      />
-    );
+    // Every template orders its problems the same way: primary problem first, a rationale for each
+    // (client feedback: picking ICD-10 codes should populate the assessment in priority order).
+    return <AssessmentEditor diagnoses={diagnoses} readOnly={readOnly} onDiagnoses={onDiagnoses} chartDiagnoses={chartDiagnoses(patient)} />;
   }
 
   if (readOnly) {
@@ -228,54 +215,6 @@ function Field({
 
 function chartDiagnoses(patient: Patient): IcdCode[] {
   return patient.problems.flatMap((problem) => problem.code ? [{ code: problem.code, label: problem.description }] : []);
-}
-
-function IcdSearch({
-  id, label, value, error, onChange, chartDiagnoses: fromChart = [],
-}: {
-  id: string; label: string; value: IcdCode[]; error?: boolean; onChange: (next: IcdCode[]) => void; chartDiagnoses?: IcdCode[];
-}) {
-  const [options, setOptions] = useState<IcdCode[]>([]);
-  const [query, setQuery] = useState("");
-  const [lookupError, setLookupError] = useState("");
-
-  const term = query.trim();
-  const searching = term.length >= 2;
-  useEffect(() => {
-    if (!searching) return;
-    let alive = true;
-    const timer = setTimeout(() => {
-      searchIcd10(term)
-        .then((rows) => { if (alive) { setOptions(rows); setLookupError(""); } })
-        .catch((e: Error) => { if (alive) { setOptions([]); setLookupError(e.message); } });
-    }, 250);
-    return () => { alive = false; clearTimeout(timer); };
-  }, [term, searching]);
-
-  return (
-    <Autocomplete
-      multiple options={searching ? [...fromChart, ...options.filter((row) => !fromChart.some((item) => item.code === row.code))] : fromChart} value={value} filterOptions={(rows) => rows}
-      getOptionLabel={(option) => `${option.code} ${option.label}`}
-      isOptionEqualToValue={(a, b) => a.code === b.code}
-      onChange={(_, next) => onChange(next)}
-      onInputChange={(_, next) => setQuery(next)}
-      noOptionsText={query.trim().length < 2 ? "Type at least 2 characters" : "No matching ICD-10 codes"}
-      renderValue={(selected, getItemProps) =>
-        selected.map((option, index) => {
-          const { key, ...rest } = getItemProps({ index });
-          return <Chip key={key} {...rest} size="small" label={`${option.code} ${option.label}`} />;
-        })
-      }
-      renderInput={(params) => (
-        <TextField
-          {...params} id={id} label={label}
-          placeholder={value.length ? "" : "Search the ICD-10 catalog"}
-          error={error || Boolean(lookupError)}
-          helperText={lookupError || "Codes come from the NLM ICD-10-CM search. Primary diagnosis first — these codes also support teaching about coverage/billing."}
-        />
-      )}
-    />
-  );
 }
 
 function ReadBlock({ label, children }: { label: string; children: React.ReactNode }) {

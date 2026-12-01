@@ -26,6 +26,20 @@ async def test_seeded_demo_patient_can_sign_in_to_the_portal(client):
 
 
 @pytest.mark.asyncio
+async def test_anonymous_patient_signup_is_closed(client):
+    response = await client.post(
+        "/api/v1/auth/patient-signup-by-email",
+        json={"email": f"anyone-{uuid.uuid4().hex[:8]}@example.com", "password": "blue canyon sunrise"},
+    )
+    assert response.status_code == 403
+    invite = await client.post(
+        "/api/v1/auth/patient-signup",
+        json={"code": "ABCD-1234", "username": "someone", "password": "Password123!"},
+    )
+    assert invite.status_code in {403, 422}
+
+
+@pytest.mark.asyncio
 async def test_portal_returns_only_linked_chart_sorted_and_audits_success(client, db_session):
     instructor, _ = await login(client, "gerardo.sillas@utep.edu")
     course = await course_id(client, instructor, "PHAR 5320")

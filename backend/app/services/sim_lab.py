@@ -37,8 +37,11 @@ def soft_capacity(room: SimLabRoom) -> int | None:
     return None
 
 
-async def list_rooms(db: AsyncSession) -> list[SimLabRoom]:
-    result = await db.scalars(select(SimLabRoom).order_by(SimLabRoom.sort_order, SimLabRoom.number))
+async def list_rooms(db: AsyncSession, *, include_archived: bool = False) -> list[SimLabRoom]:
+    query = select(SimLabRoom).order_by(SimLabRoom.sort_order, SimLabRoom.number)
+    if not include_archived:
+        query = query.where(SimLabRoom.archived_at.is_(None))
+    result = await db.scalars(query)
     return list(result)
 
 
@@ -100,6 +103,8 @@ async def assign_student(
 ) -> SimLabAssignment:
     await ensure_student_in_course(db, course_id, user_id)
     room = await get_room(db, room_id)
+    if room.archived_at is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "That room is archived. Pick another room.")
 
     bed_clean = (bed or "").strip().upper() or None
     if bed_clean:

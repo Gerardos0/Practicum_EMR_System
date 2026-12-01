@@ -31,26 +31,29 @@ export type Action =
   | "portal:view"
   | "portal:edit";
 
-const teaching: Action[] = [
-  "patient:create", "patient:update_status", "patient:reset_practice",
-  "encounter:advance", "note:cosign", "note:view_sensitive", "referral:create", "audit:view", "case:author", "report:export_teaching",
-];
+/**
+ * The permission matrix lives on the server (services/access.py ROLE_PERMISSIONS) and arrives with the
+ * signed-in user. The auth provider loads it here, so components can keep calling can(role, action).
+ */
+let matrix: Partial<Record<Role, Set<string>>> = {};
 
-const matrix: Record<Role, Action[]> = {
-  student: ["encounter:advance", "note:author", "referral:create"],
-  instructor: teaching,
-  course_coordinator: [...teaching, "instructor:manage"],
-  admin: [
-    "roster:import", "audit:view", "instructor:manage", "instructor:remove",
-    "course:create", "course:manage_status", "course:manage_access", "user:manage_access",
-    "report:run", "report:export_teaching", "note:view_sensitive",
-  ],
-  front_desk: [],
-  patient: ["portal:view", "portal:edit"],
-};
+export function loadPermissions(user: User | null | undefined): void {
+  const next: Partial<Record<Role, Set<string>>> = {};
+  for (const assignment of user?.roles ?? []) {
+    const set = next[assignment.role] ?? new Set<string>();
+    for (const permission of assignment.permissions ?? []) set.add(permission);
+    next[assignment.role] = set;
+  }
+  matrix = next;
+}
+
+/** A session saved before the API sent permissions can't answer can(); it needs a fresh sign-in. */
+export function hasPermissionData(user: User | null | undefined): boolean {
+  return Boolean(user?.roles.length) && user!.roles.every((assignment) => Array.isArray(assignment.permissions));
+}
 
 export function can(role: Role, action: Action): boolean {
-  return matrix[role].includes(action);
+  return matrix[role]?.has(action) ?? false;
 }
 
 export function homePathFor(role: Role): string {

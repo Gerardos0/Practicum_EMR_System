@@ -1,5 +1,5 @@
 import type {
-  Allergy, AuthoredCase, CareSetting, EncounterStatus, GradingGuide, LabResult, LifecycleStatus, LungSound, Medication, Patient, PlantedTrigger, Problem, Role, Vital,
+  Allergy, AuthoredCase, CareSetting, EncounterStatus, GradingGuide, Immunization, LabResult, LifecycleStatus, LungSound, Medication, Patient, PlantedTrigger, Problem, Role, Vital,
 } from "../types";
 import { downloadFile, request } from "./client";
 
@@ -44,6 +44,7 @@ export interface CaseInput {
   labs: Omit<LabResult, "id">[];
   vitals: Vital[];
   lungSounds?: Pick<LungSound, "location" | "finding" | "notes">[];
+  immunizations?: Pick<Immunization, "vaccine" | "administeredOn" | "dose" | "notes">[];
 }
 
 export async function listCases(role: Role, courseId: string): Promise<AuthoredCase[]> {
@@ -95,14 +96,16 @@ export async function getChartAnswerKey(role: Role, patientId: string): Promise<
   return request<AnswerKey>(`/patients/${patientId}/answer-key`, { query: { role } });
 }
 
-export async function releaseChartAnswerKey(role: Role, patientId: string): Promise<{ released: boolean; answerKeyReleasedAt?: string }> {
-  return request(`/patients/${patientId}/answer-key/release`, { method: "POST", query: { role } });
-}
-
 export async function uploadCaseRubric(role: Role, caseId: string, file: File): Promise<GradingGuide> {
   const formData = new FormData();
   formData.append("file", file);
   return request<GradingGuide>(`/cases/${caseId}/rubric`, { method: "POST", query: { role }, formData });
+}
+
+export type CriterionInput = { id?: string; label: string; detail: string; max_points: number | null };
+
+export async function saveCaseRubric(role: Role, caseId: string, criteria: CriterionInput[]): Promise<GradingGuide> {
+  return request<GradingGuide>(`/cases/${caseId}/rubric`, { method: "PUT", query: { role }, json: { criteria } });
 }
 
 export async function getChartGradingGuide(role: Role, patientId: string): Promise<GradingGuide> {

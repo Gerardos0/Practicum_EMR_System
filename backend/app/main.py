@@ -55,6 +55,7 @@ app.include_router(reference.router, prefix=settings.API_V1_PREFIX)
 app.include_router(templates.router, prefix=settings.API_V1_PREFIX)
 app.include_router(portal.router, prefix=settings.API_V1_PREFIX)
 app.include_router(sim_lab.router, prefix=settings.API_V1_PREFIX)
+app.include_router(sim_lab.admin_router, prefix=settings.API_V1_PREFIX)
 
 @app.get("/")
 async def root():

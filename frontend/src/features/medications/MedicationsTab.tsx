@@ -145,17 +145,23 @@ export default function MedicationsTab({ patient, onChange }: { patient: Patient
             : "Use Submit for verify on an active medication to send a fill to the pharmacist or instructor."}
         </Alert>
       )}
-      {(interactions?.text || lexicomp?.url) && (
       <Paper sx={{ p: 2, borderRadius: "16px" }}>
         <Typography component="h2" variant="h6">Interaction checking</Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+          {lexicomp?.configured
+            ? "Results below come from Lexicomp."
+            : "Check drug interactions in Lexicomp through the UTEP library. This chart flags allergy matches and duplicate therapy when a medication is saved."}
+        </Typography>
         {interactions?.text && (
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{interactions.text}</Typography>
+          <Typography variant="body2" sx={{ mt: 1 }}>
+            {!interactions.configured && <strong>Teaching examples, not Lexicomp: </strong>}
+            {interactions.text.replace(/^Teaching interaction check\.\s*/, "")}
+          </Typography>
         )}
         {lexicomp?.url && (
-          <Button sx={{ mt: 1 }} href={lexicomp.url} target="_blank" rel="noreferrer">Open Lexicomp</Button>
+          <Button sx={{ mt: 1 }} variant="outlined" href={lexicomp.url} target="_blank" rel="noreferrer">Check in Lexicomp</Button>
         )}
       </Paper>
-      )}
       {message && <Alert severity="info" onClose={() => setMessage("")}>{message}</Alert>}
       {error && <Alert severity="error" onClose={() => setError("")}>{error}</Alert>}
       {editable && (
@@ -217,8 +223,15 @@ export default function MedicationsTab({ patient, onChange }: { patient: Patient
             </Box>
           )}
           {needsAck && (
-            <Button sx={{ mt: 1 }} size="small" onClick={() => setForm({ ...form, acknowledgedFlags: ["dose_extreme", "unit_mismatch", "missing_unit"] })}>
-              I reviewed the dose warning
+            <Button
+              sx={{ mt: 1 }}
+              size="small"
+              onClick={() => setForm({
+                ...form,
+                acknowledgedFlags: ["dose_extreme", "unit_mismatch", "missing_unit", "allergy_match", "duplicate_therapy"],
+              })}
+            >
+              I reviewed the dose, allergy, and duplicate warnings
             </Button>
           )}
           <Button sx={{ mt: 1.5, minHeight: 44 }} variant="contained" onClick={save}>{editingId ? "Save change" : "Add medication"}</Button>

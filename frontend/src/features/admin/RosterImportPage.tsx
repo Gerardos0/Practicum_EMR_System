@@ -287,6 +287,12 @@ export default function RosterImportPage({ courseId: courseIdProp }: { courseId?
           }
         }}>Purge accounts archived more than two years</Button>
       )}
+      {manageStudents && (
+        <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: -1.5 }}>
+          Archived accounts and their records are kept for two years. Purging removes the login and anonymizes the
+          name on the student's notes; the notes themselves stay.
+        </Typography>
+      )}
 
       <Paper sx={{ p: 2.5 }}>
         <Typography component="h2" variant="h6">Instructors ({instructors.data?.length ?? 0})</Typography>

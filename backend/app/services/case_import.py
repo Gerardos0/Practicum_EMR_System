@@ -12,7 +12,7 @@ from fastapi import HTTPException, status
 from openpyxl import Workbook, load_workbook
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.clinical import Encounter, Patient, make_encounter
+from app.models.clinical import CHART_COLLECTIONS, Encounter, Patient, make_encounter
 from app.models.user import User
 from app.services.audit import log_event
 from app.services.cases import _unique_case_mrn
@@ -150,7 +150,7 @@ async def import_cases(db: AsyncSession, *, payload: bytes, actor: User, course_
         )
         db.add(patient)
         await db.flush()
-        await db.refresh(patient, attribute_names=["allergies", "medications", "problems", "labs", "vitals", "lung_sounds", "encounters"])
+        await db.refresh(patient, attribute_names=list(CHART_COLLECTIONS))
         await _replace_children(db, patient, _children(values, index))
         created += 1
     await log_event(

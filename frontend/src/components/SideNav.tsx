@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Box, Button, Drawer, Menu, MenuItem, Switch, Tooltip } from "@mui/material";
 import DashboardOutlined from "@mui/icons-material/DashboardOutlined";
 import FactCheckOutlined from "@mui/icons-material/FactCheckOutlined";
+import ForwardToInboxOutlined from "@mui/icons-material/ForwardToInboxOutlined";
 import PeopleAltOutlined from "@mui/icons-material/PeopleAltOutlined";
 import BadgeOutlined from "@mui/icons-material/BadgeOutlined";
 import HistoryOutlined from "@mui/icons-material/HistoryOutlined";
@@ -25,6 +26,7 @@ import { useAsync } from "../utils/useAsync";
 import { simulation, utep } from "../theme/tokens";
 import type { Role } from "../types";
 import BrandLogo from "./BrandLogo";
+import { visuallyHidden } from "../utils/visuallyHidden";
 
 export const SIDENAV_WIDTH = 232;
 
@@ -42,6 +44,7 @@ const ICON = {
   lab: <MeetingRoomOutlined fontSize="small" />,
   simulation: <MonitorHeartOutlined fontSize="small" />,
   teaching: <AssessmentOutlined fontSize="small" />,
+  referrals: <ForwardToInboxOutlined fontSize="small" />,
 };
 
 function useNav(): NavItem[] {
@@ -61,6 +64,7 @@ function useNav(): NavItem[] {
     student: [
       { to: "/dashboard", label: "Dashboard", icon: ICON.dashboard },
       { to: "/patients", label: pharmacy ? "EMR" : "My Patients", icon: ICON.patients },
+      { to: "/referrals", label: "Referrals", icon: ICON.referrals },
       sim,
       { to: "/grades", label: "My grades", icon: ICON.teaching },
       { to: "/my-activity", label: "My activity", icon: ICON.audit },
@@ -69,6 +73,7 @@ function useNav(): NavItem[] {
       { to: "/dashboard", label: "Dashboard", icon: ICON.dashboard },
       { to: "/review", label: "Review queue", icon: ICON.review, badge: pending },
       { to: "/patients", label: "Patients", icon: ICON.patients },
+      { to: "/referrals", label: "Referrals", icon: ICON.referrals },
       sim,
       { to: "/cases", label: "Cases", icon: ICON.cases },
       { to: "/lab-checkin", label: "Lab check-in", icon: ICON.lab },
@@ -79,6 +84,7 @@ function useNav(): NavItem[] {
       { to: "/dashboard", label: "Dashboard", icon: ICON.dashboard },
       { to: "/review", label: "Review queue", icon: ICON.review, badge: pending },
       { to: "/patients", label: "Patients", icon: ICON.patients },
+      { to: "/referrals", label: "Referrals", icon: ICON.referrals },
       sim,
       { to: "/cases", label: "Cases", icon: ICON.cases },
       { to: "/lab-checkin", label: "Lab check-in", icon: ICON.lab },
@@ -178,7 +184,6 @@ function NavContent({ onNavigate, collapsed }: { onNavigate?: () => void; collap
                 <Box
                   component="span"
                   className="nav-badge"
-                  aria-label={`${item.badge} awaiting review`}
                   sx={{
                     minWidth: 22, height: 22, px: 0.5, borderRadius: 1,
                     bgcolor: "rgba(238,139,60,0.9)", color: utep.navy, fontSize: 12, fontWeight: 800,
@@ -186,6 +191,7 @@ function NavContent({ onNavigate, collapsed }: { onNavigate?: () => void; collap
                   }}
                 >
                   {item.badge}
+                  <Box component="span" sx={visuallyHidden}> awaiting review</Box>
                 </Box>
               ) : null}
             </>
@@ -193,7 +199,8 @@ function NavContent({ onNavigate, collapsed }: { onNavigate?: () => void; collap
           const props = {
             startIcon: item.icon,
             onClick: onNavigate,
-            "aria-label": item.label,
+            // Expanded, the visible text (plus the badge count) is the name. Collapsed, only the icon shows.
+            "aria-label": collapsed ? (item.badge ? `${item.label}, ${item.badge} awaiting review` : item.label) : undefined,
             title: collapsed ? item.label : undefined,
             sx: {
               ...itemSx,
