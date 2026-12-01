@@ -24,6 +24,7 @@ import DashboardPage from "./features/dashboard/DashboardPage";
 import AboutPage from "./features/about/AboutPage";
 import NotFoundPage from "./pages/NotFoundPage";
 import LabCheckinPage from "./features/simLab/LabCheckinPage";
+import SimulationVisitPage from "./features/simulationVisit/SimulationVisitPage";
 import TeachingPage from "./features/teaching/TeachingPage";
 import { homePathFor } from "./utils/permissions";
 
@@ -66,6 +67,7 @@ export default function App() {
 
                 <Route element={<RequireAuth roles={["student", "instructor", "admin"]} courseOptionalFor={["admin"]} />}>
                   <Route path="/patients/:patientId" element={<PatientChartPage />} />
+                  <Route path="/simulations/:patientId" element={<SimulationVisitPage />} />
                 </Route>
                 <Route element={<RequireAuth roles={["instructor", "admin"]} courseOptionalFor={["admin"]} />}>
                   <Route path="/review/:noteId" element={<NoteReviewPage />} />
@@ -81,6 +83,7 @@ export default function App() {
 
                   <Route element={<RequireAuth roles={["student"]} />}>
                     <Route path="/patients/:patientId/notes/:noteId" element={<NoteEditorPage />} />
+                    <Route path="/simulations/:patientId/notes/:noteId" element={<NoteEditorPage />} />
                     <Route path="/my-activity" element={<AuditLogPage />} />
                   </Route>
 

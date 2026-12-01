@@ -16,6 +16,7 @@ import StatusBoard from "./StatusBoard";
 import TrackerRow from "./TrackerRow";
 import { byPatientName, matchesPatientQuery } from "./tracker";
 import { CASELOAD_VIEWS, caseloadViewMeta, matchesCaseload, parseCaseloadView, type CaseloadView } from "./caseload";
+import { patientChartPath } from "./simulation";
 
 export default function PatientListPage() {
   const navigate = useNavigate();
@@ -134,7 +135,7 @@ export default function PatientListPage() {
                     userId={user.id}
                     canAssign={canAssign}
                     canReset={canReset}
-                    onOpen={() => navigate(`/patients/${row.patient.id}`)}
+                    onOpen={() => navigate(patientChartPath(row.patient))}
                     onReset={() => setResetTarget(row)}
                     onUnassign={() => setUnassignTarget(row)}
                   />

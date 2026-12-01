@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Box } from "@mui/material";
-import { Outlet } from "react-router-dom";
+import { Outlet, useLocation } from "react-router-dom";
 import { utep } from "../theme/tokens";
 import AppHeader from "./AppHeader";
 import SideNav from "./SideNav";
@@ -9,10 +9,12 @@ import LabAssignmentStrip from "../features/simLab/LabAssignmentStrip";
 
 export default function AppShell() {
   const [navOpen, setNavOpen] = useState(false);
+  const location = useLocation();
+  const visitMode = location.pathname.startsWith("/simulations");
 
   return (
     <PageHeadingProvider>
-      <Box sx={{ display: "flex", height: "100dvh", overflow: "hidden", bgcolor: "background.default" }}>
+      <Box sx={{ display: "flex", height: "100%", overflow: "hidden", bgcolor: "background.default" }}>
         <Box
           component="a" href="#main"
           sx={{
@@ -23,12 +25,21 @@ export default function AppShell() {
           Skip to content
         </Box>
 
-        <SideNav mobileOpen={navOpen} onClose={() => setNavOpen(false)} />
+        {!visitMode && <SideNav mobileOpen={navOpen} onClose={() => setNavOpen(false)} />}
 
         <Box sx={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
-          <AppHeader onOpenNav={() => setNavOpen(true)} />
-          <Box component="main" id="main" tabIndex={-1} sx={{ flex: 1, minHeight: 0, overflow: "auto", display: "flex", flexDirection: "column", p: { xs: 1.5, md: 2 }, outline: "none" }}>
-            <LabAssignmentStrip />
+          {!visitMode && <AppHeader onOpenNav={() => setNavOpen(true)} />}
+          <Box
+            component="main"
+            id="main"
+            tabIndex={-1}
+            sx={{
+              flex: 1, minHeight: 0, overflow: "auto", display: "flex", flexDirection: "column",
+              p: visitMode ? 0 : { xs: 1.5, md: 2 },
+              outline: "none",
+            }}
+          >
+            {!visitMode && <LabAssignmentStrip />}
             <Outlet />
           </Box>
         </Box>

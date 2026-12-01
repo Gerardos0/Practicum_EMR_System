@@ -86,6 +86,9 @@ export default function TrackerRow({
 }
 
 function assignmentLabel(patient: Patient, ownerName?: string) {
+  if (patient.mode === "simulation") {
+    return patient.viewerStation ? `Simulation · ${patient.viewerStation}` : "Simulation";
+  }
   if (ownerName) return ownerName;
   if (patient.mode === "practice") return patient.practiceLabel || "Practice";
   if (!patient.ownerId) return "Unassigned";

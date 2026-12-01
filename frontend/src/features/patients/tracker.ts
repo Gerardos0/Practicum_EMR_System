@@ -30,6 +30,7 @@ export function hasAbnormalResults(patient: Patient): boolean {
 }
 
 export function isAssignedTo(patient: Patient, userId: string): boolean {
+  if (patient.mode === "simulation") return Boolean(patient.viewerStation);
   return patient.ownerId === userId;
 }
 

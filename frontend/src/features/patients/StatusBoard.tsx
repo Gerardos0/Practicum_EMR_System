@@ -7,6 +7,7 @@ import CountTabs from "../../components/CountTabs";
 import EmptyState from "../../components/EmptyState";
 import { byPatientName, byRoom, isAssignedTo, isCheckedIn, isInRoom, isWaitingRoom } from "./tracker";
 import TrackerRow from "./TrackerRow";
+import { patientChartPath } from "./simulation";
 
 interface Props {
   rows: PatientRow[];
@@ -119,7 +120,7 @@ export default function StatusBoard({ rows, query, onAssign, onReset, onUnassign
                 userId={user.id}
                 canAssign={canAssign}
                 canReset={canReset}
-                onOpen={() => navigate(`/patients/${row.patient.id}`)}
+                onOpen={() => navigate(patientChartPath(row.patient))}
                 onReset={() => onReset(row)}
                 onUnassign={() => onUnassign(row)}
               />

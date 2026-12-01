@@ -99,6 +99,7 @@ async def test_simulation_handoff_closes_note_and_keeps_assessment_private(clien
     )
     assert recorded.status_code == 200, recorded.text
     assert recorded.json()["simulationPhase"] == "ready"
+    assert recorded.json()["status"]["encounter"] == "In progress"
 
     created = await client.post(
         f"/api/v1/patients/{chart_id}/notes",
@@ -154,6 +155,7 @@ async def test_simulation_handoff_closes_note_and_keeps_assessment_private(clien
 
     chart = await client.get(f"/api/v1/patients/{chart_id}", headers=sim["nurse"], params={"role": "student"})
     assert chart.json()["simulationPhase"] == "closed"
+    assert chart.json()["status"]["encounter"] == "Checked out"
 
     locked = await client.patch(
         f"/api/v1/notes/{note_id}",

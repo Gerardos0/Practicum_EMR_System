@@ -74,9 +74,18 @@ export default function PatientChartPage() {
     };
   }, [chartId, patientId, activeRole]);
 
+  useEffect(() => {
+    if (patient.data?.mode === "simulation" && activeRole === "student") {
+      navigate(`/simulations/${patient.data.id}${params.toString() ? `?${params}` : ""}`, { replace: true });
+    }
+  }, [patient.data, activeRole, navigate, params]);
+
   if (patient.error) return <PageError error={patient.error} />;
   if (!patient.data) return <LinearProgress aria-label="Loading chart" />;
   const p = patient.data;
+  if (p.mode === "simulation" && activeRole === "student") {
+    return <LinearProgress aria-label="Opening simulation visit" />;
+  }
   const chartable = canChartPatient(activeRole, p, user.id);
   const isAuthor = can(activeRole, "note:author") && chartable;
   const mine = (notes.data ?? []).filter((n) => n.authorId === user.id);
