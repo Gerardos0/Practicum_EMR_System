@@ -30,7 +30,11 @@ const rank = (row: PatientRow) => ORDER[row.latestNote?.status ?? "none"] ?? 1;
  * them, and the practice cases. Everything else (all patients, labs, notes) lives on the chart and the
  * patient list, so it isn't repeated here.
  */
-export default function StudentDashboard() {
+/**
+ * `caseLists={false}` keeps only the alert and the counts. Pharmacy courses show their medication worklist
+ * under the counts, and that worklist already lists the assigned and practice cases.
+ */
+export default function StudentDashboard({ caseLists = true }: { caseLists?: boolean }) {
   const navigate = useNavigate();
   const { user, activeRole, courseId } = useSession();
   const patients = useAsync(() => listPatients(activeRole, courseId), [activeRole, courseId]);
@@ -93,38 +97,40 @@ export default function StudentDashboard() {
         />
       </StatGrid>
 
-      <Box sx={{ display: "grid", gap: 2.5, gridTemplateColumns: { xs: "1fr", lg: "1.6fr 1fr" }, alignItems: "start" }}>
-        <Panel title="Your assigned cases" action={{ label: "My grades", to: "/grades" }} accent flush={assigned.length > 0}>
-          {assigned.length === 0 ? (
-            <EmptyState title="No assigned cases yet">When your instructor assigns you a case, it shows here.</EmptyState>
-          ) : (
-            <Box component="ul" aria-label="Your assigned cases" sx={listSx}>
-              {assigned.map((row) => (
-                <TrackerRow
-                  key={row.patient.id}
-                  row={row}
-                  isStudent
-                  userId={user.id}
-                  onOpen={() => open(row)}
-                  noteCaption={row.latestNote && row.latestNote.status !== "cosigned" ? since(row.latestNote.updatedAt, now) : undefined}
-                />
-              ))}
-            </Box>
-          )}
-        </Panel>
+      {caseLists && (
+        <Box sx={{ display: "grid", gap: 2.5, gridTemplateColumns: { xs: "1fr", lg: "1.6fr 1fr" }, alignItems: "start" }}>
+          <Panel title="Your assigned cases" action={{ label: "My grades", to: "/grades" }} accent flush={assigned.length > 0}>
+            {assigned.length === 0 ? (
+              <EmptyState title="No assigned cases yet">When your instructor assigns you a case, it shows here.</EmptyState>
+            ) : (
+              <Box component="ul" aria-label="Your assigned cases" sx={listSx}>
+                {assigned.map((row) => (
+                  <TrackerRow
+                    key={row.patient.id}
+                    row={row}
+                    isStudent
+                    userId={user.id}
+                    onOpen={() => open(row)}
+                    noteCaption={row.latestNote && row.latestNote.status !== "cosigned" ? since(row.latestNote.updatedAt, now) : undefined}
+                  />
+                ))}
+              </Box>
+            )}
+          </Panel>
 
-        <Panel title="Practice cases" action={{ label: "All patients", to: "/patients" }} flush={practice.length > 0}>
-          {practice.length === 0 ? (
-            <EmptyState title="No practice cases">Practice patients for this course show up here.</EmptyState>
-          ) : (
-            <Box component="ul" aria-label="Practice cases" sx={listSx}>
-              {practice.map((row) => (
-                <TrackerRow key={row.patient.id} row={row} isStudent userId={user.id} onOpen={() => open(row)} />
-              ))}
-            </Box>
-          )}
-        </Panel>
-      </Box>
+          <Panel title="Practice cases" action={{ label: "All patients", to: "/patients" }} flush={practice.length > 0}>
+            {practice.length === 0 ? (
+              <EmptyState title="No practice cases">Practice patients for this course show up here.</EmptyState>
+            ) : (
+              <Box component="ul" aria-label="Practice cases" sx={listSx}>
+                {practice.map((row) => (
+                  <TrackerRow key={row.patient.id} row={row} isStudent userId={user.id} onOpen={() => open(row)} />
+                ))}
+              </Box>
+            )}
+          </Panel>
+        </Box>
+      )}
     </Box>
   );
 }

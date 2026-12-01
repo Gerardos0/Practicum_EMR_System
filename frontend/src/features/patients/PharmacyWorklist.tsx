@@ -121,7 +121,7 @@ export default function PharmacyWorklist({ rows, query, onAssign, onReset, onUna
                             {patient.lastName}, {patient.firstName}
                           </Typography>
                           <Typography variant="body2" color="text.secondary">
-                            {patient.mode === "simulation" ? (patient.viewerStation ? `Simulation · you are the ${patient.viewerStation}` : "Simulation") : (row.ownerName ? `Student: ${row.ownerName}` : patient.practiceLabel || "Unassigned")}
+                            {patient.mode === "simulation" ? (patient.viewerStation ? `Simulation · you are the ${patient.viewerStation}` : "Simulation") : (patient.mode === "practice" ? patient.practiceLabel || "Practice" : isStudent ? "Assigned to you" : row.ownerName ? `Student: ${row.ownerName}` : "Unassigned")}
                           </Typography>
                         </Box>
                         <Box component="td">{diagnosis}</Box>

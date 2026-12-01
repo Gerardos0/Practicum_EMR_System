@@ -13,10 +13,19 @@ export default function DashboardPage() {
 
   if (pharmacy && (activeRole === "instructor" || activeRole === "course_coordinator")) {
     // Pharmacy courses keep the caseload summary above the pharmacy worklist for teaching staff.
-    // Students get only their own dashboard: the worklist repeated their assigned cases.
     return (
       <Box sx={{ display: "grid", gap: 2.5 }}>
         <InstructorDashboard />
+        <PharmacyDashboard />
+      </Box>
+    );
+  }
+  if (pharmacy && activeRole === "student") {
+    // Pharmacy students work from the medication worklist. Above it, only the student counts: the
+    // worklist already lists their assigned and practice cases, so the dashboard's case lists would repeat them.
+    return (
+      <Box sx={{ display: "grid", gap: 2.5 }}>
+        <StudentDashboard caseLists={false} />
         <PharmacyDashboard />
       </Box>
     );
