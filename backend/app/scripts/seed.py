@@ -207,6 +207,7 @@ async def _seed_courses_and_people(db, roles, disciplines, password: str | None)
     await _mixed_names(db, phar, pt, daniel, luis, gerardo, joe, pharmacy, therapy, hashed)
     await _simulations(db, gerardo)
     await _clarissa_work(db, gerardo)
+    await _ensure_fresh_pharmacy_visit(db, phar, gerardo)
     await _retire_clutter(db)
 
 
@@ -2358,6 +2359,27 @@ async def _ensure_fresh_pt_visit(db, andre: Patient, pt: Course, gerardo: User) 
         await assign_case(db, source=andre, owner=student, actor=gerardo, role="instructor", course_id=pt.id, ip=None)
 
 
+async def _ensure_fresh_pharmacy_visit(db, phar: Course, gerardo: User) -> None:
+    """Clarissa's student account gets an untouched copy of the Gloria Ramos case, ready to start.
+
+    It is the pharmacy walkthrough for the class demo. Her two graded assignments stay as they are.
+    The copy is only added when she has none, so a started or finished copy is never replaced.
+    """
+    from app.services.charts import assign_case
+
+    student = await _user_by_email(db, CLARISSA)
+    gloria = await db.scalar(select(Patient).where(Patient.mrn == "CASE-10003", Patient.mode == "case"))
+    if student is None or gloria is None:
+        return
+    has_copy = await db.scalar(
+        select(Patient.id).where(
+            Patient.owner_id == student.id, Patient.case_key == gloria.case_key, Patient.deleted_at.is_(None),
+        )
+    )
+    if has_copy is None:
+        await assign_case(db, source=gloria, owner=student, actor=gerardo, role="instructor", course_id=phar.id, ip=None)
+
+
 async def _user_by_email(db, email: str) -> User | None:
     return await db.scalar(select(User).where(User.email == email))
 
@@ -2392,6 +2414,7 @@ async def ensure_live_demo() -> None:
             andre.prefill_sections = ["chief_complaint", "vitals", "therapy", "diagnoses"]
         await _demo_case_work(db, maya, andre, ana, clarissa, luis, gerardo, pharmacy, therapy)
         await _ensure_fresh_pt_visit(db, andre, pt, gerardo)
+        await _ensure_fresh_pharmacy_visit(db, phar, gerardo)
         await _simulations(db, gerardo)
         await _clarissa_work(db, gerardo)
         await _retire_clutter(db)
