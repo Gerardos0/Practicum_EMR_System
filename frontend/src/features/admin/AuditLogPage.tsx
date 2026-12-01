@@ -32,7 +32,7 @@ export default function AuditLogPage() {
 
   const rows = data.filter((a) =>
     (!deniedOnly || a.result === "denied") &&
-    (!q.trim() || [a.actorName, actionLabel(a.action, a.detail), a.entity].some((v) => v.toLowerCase().includes(q.trim().toLowerCase()))),
+    (!q.trim() || [a.actorName, actionLabel(a.action, a.detail), a.record ?? "", a.entity].some((v) => v.toLowerCase().includes(q.trim().toLowerCase()))),
   );
 
   if (audit.error) return <PageError error={audit.error} />;
@@ -60,8 +60,8 @@ export default function AuditLogPage() {
             ))}
           </TextField>
         )}
-        <TextField size="small" placeholder="Filter by person, action, or record" value={q} onChange={(e) => setQ(e.target.value)} slotProps={{ htmlInput: { "aria-label": "Filter activity" } }} sx={{ width: { xs: "100%", sm: 300 } }} />
-        <FormControlLabel control={<Switch checked={deniedOnly} onChange={(e) => setDeniedOnly(e.target.checked)} />} label="Denied only" />
+        <TextField size="small" placeholder={mineOnly ? "Filter by patient or action" : "Filter by person, action, or record"} value={q} onChange={(e) => setQ(e.target.value)} slotProps={{ htmlInput: { "aria-label": "Filter activity" } }} sx={{ width: { xs: "100%", sm: 300 } }} />
+        {!mineOnly && <FormControlLabel control={<Switch checked={deniedOnly} onChange={(e) => setDeniedOnly(e.target.checked)} />} label="Denied only" />}
       </Box>
       <Paper sx={{ overflow: "hidden", borderRadius: "16px" }}>
         {loading && <LinearProgress />}
@@ -72,11 +72,16 @@ export default function AuditLogPage() {
             {rows.map((event) => (
               <CensusRow
                 key={event.id}
-                initials={nameInitials(event.actorName)}
-                title={event.actorName}
-                meta={actionLabel(event.action, event.detail)}
-                primary={event.entity}
-                secondary={[formatDateTime(event.timestamp), event.result === "denied" ? "Denied" : "Allowed", event.detail].filter(Boolean).join(" · ")}
+                // A student's log is all their own, so lead with the patient instead of repeating their name.
+                initials={nameInitials(mineOnly ? event.record ?? event.actorName : event.actorName)}
+                title={mineOnly ? event.record ?? actionLabel(event.action, event.detail) : event.actorName}
+                meta={mineOnly ? (event.record ? actionLabel(event.action, event.detail) : undefined) : actionLabel(event.action, event.detail)}
+                primary={mineOnly ? undefined : event.record ?? event.entity}
+                secondary={
+                  mineOnly
+                    ? [formatDateTime(event.timestamp), event.result === "denied" ? "Not allowed" : null].filter(Boolean).join(" · ")
+                    : [formatDateTime(event.timestamp), event.result === "denied" ? "Denied" : "Allowed", event.detail].filter(Boolean).join(" · ")
+                }
                 ariaLabel={`${event.actorName} ${event.action}`}
                 highlight={event.result === "denied"}
                 wrap

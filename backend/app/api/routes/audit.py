@@ -31,6 +31,54 @@ async def _events_for_patient(db: DbSession, patient_id: uuid.UUID) -> list[Audi
     return list((await db.scalars(statement)).all())
 
 
+def _uuid(value: str | None) -> uuid.UUID | None:
+    try:
+        return uuid.UUID(value) if value else None
+    except ValueError:
+        return None
+
+
+async def _record_labels(db: DbSession, events: list[AuditEvent]) -> dict:
+    """Readable names for patient, note and dose records, so the log shows "Ortiz, Carmen" and not an id."""
+    from app.models.clinical import Patient
+
+    wanted = {"patient": set(), "note": set(), "medication_administration": set()}
+    for event in events:
+        key = _uuid(event.entity_id)
+        if key is not None and event.entity_type in wanted:
+            wanted[event.entity_type].add(key)
+    note_patient = {}
+    if wanted["note"]:
+        note_patient = dict((await db.execute(select(ClinicalNote.id, ClinicalNote.patient_id).where(ClinicalNote.id.in_(wanted["note"])))).all())
+    dose_patient = {}
+    if wanted["medication_administration"]:
+        dose_patient = dict(
+            (
+                await db.execute(
+                    select(MedicationAdministration.id, MedicationAdministration.patient_id).where(
+                        MedicationAdministration.id.in_(wanted["medication_administration"])
+                    )
+                )
+            ).all()
+        )
+    patient_ids = wanted["patient"] | set(note_patient.values()) | set(dose_patient.values())
+    names = {}
+    if patient_ids:
+        rows = (await db.execute(select(Patient.id, Patient.last_name, Patient.first_name).where(Patient.id.in_(patient_ids)))).all()
+        names = {pid: f"{last}, {first}" for pid, last, first in rows}
+    labels = {}
+    for pid in wanted["patient"]:
+        if pid in names:
+            labels[("patient", str(pid))] = names[pid]
+    for nid, pid in note_patient.items():
+        if pid in names:
+            labels[("note", str(nid))] = f"Note for {names[pid]}"
+    for did, pid in dose_patient.items():
+        if pid in names:
+            labels[("medication_administration", str(did))] = f"Dose for {names[pid]}"
+    return labels
+
+
 @router.get("", response_model=list[AuditOut], response_model_exclude_none=True)
 async def list_audit(
     db: DbSession,
@@ -67,6 +115,7 @@ async def list_audit(
         if student_self:
             statement = statement.where(AuditEvent.actor_user_id == user.id)
         events = list((await db.scalars(statement)).all())
+    records = await _record_labels(db, events)
     payload = []
     for event in events:
         actor = await db.get(User, event.actor_user_id) if event.actor_user_id else None
@@ -80,6 +129,7 @@ async def list_audit(
                 "actor_name": full_name(actor) if actor else "Unknown",
                 "action": event.action,
                 "entity": entity,
+                "record": records.get((event.entity_type, event.entity_id)),
                 "result": event.result,
                 "detail": detail,
             }

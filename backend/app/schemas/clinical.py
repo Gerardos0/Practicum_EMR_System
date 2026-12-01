@@ -605,6 +605,7 @@ class AuditOut(APIModel):
     actor_name: str
     action: str
     entity: str
+    record: str | None = None
     result: str
     detail: str | None = None
 
