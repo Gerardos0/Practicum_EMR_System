@@ -65,7 +65,7 @@ export default function StudentDashboard() {
           icon={<MonitorHeartOutlined fontSize="small" />}
         />
         <StatCard
-          label="In clinic now"
+          label="Sim clinic now"
           value={inProgress.length}
           tone="orangeSoft"
           to={caseloadHref("in-clinic")}

@@ -51,24 +51,24 @@ export default function StatusBoard({ rows, query, onAssign, onReset, onUnassign
     },
     {
       id: "waiting",
-      label: "Waiting room",
+      label: "Sim waiting room",
       rows: waiting,
-      emptyTitle: "The waiting room is empty",
-      emptyBody: "Patients show up here until they are checked in.",
+      emptyTitle: "The simulation waiting room is empty",
+      emptyBody: "Simulation patients show up here until they are checked in. Class assignments are on the first tab.",
     },
     {
       id: "checked",
-      label: "Checked in",
+      label: "Sim checked in",
       rows: checkedIn,
-      emptyTitle: "No one is checked in",
-      emptyBody: "Checking a patient in moves them here. Rooming them moves them to In a room.",
+      emptyTitle: "No simulation patient is checked in",
+      emptyBody: "Checking a simulation patient in moves them here. Rooming them moves them to Sim in a room.",
     },
     {
       id: "room",
-      label: "In a room",
+      label: "Sim in a room",
       rows: inRoom,
-      emptyTitle: "No one is in a room",
-      emptyBody: "Roomed and in-progress visits show up here.",
+      emptyTitle: "No simulation patient is in a room",
+      emptyBody: "Roomed and in-progress simulation visits show up here.",
     },
   ];
   const current = lists.find((list) => list.id === active) ?? lists[0];

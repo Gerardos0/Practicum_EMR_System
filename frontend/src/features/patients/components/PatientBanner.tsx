@@ -56,7 +56,7 @@ export default function PatientBanner({ patient: p, onEditStatus, compact, extra
   const weight = latestVital(p, "Weight");
   const location = placeLabel(p);
   const statusItems: [string, string][] = [
-    ["Visit", p.status.encounter],
+    ...(isSim ? ([["Visit", p.status.encounter]] as [string, string][]) : []),
     ...(location ? ([["Location", location]] as [string, string][]) : []),
     ["Setting", p.status.careSetting],
     ["Record", p.status.lifecycle],

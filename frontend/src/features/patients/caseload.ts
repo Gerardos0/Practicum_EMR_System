@@ -20,10 +20,10 @@ export const CASELOAD_VIEWS = [
   },
   {
     id: "in-clinic",
-    label: "In clinic now",
-    short: "In clinic",
-    emptyTitle: "No one is in clinic right now",
-    emptyBody: "Checked-in, roomed, and in-progress visits show up here.",
+    label: "Sim clinic now",
+    short: "Sim clinic",
+    emptyTitle: "No simulation patients are in clinic right now",
+    emptyBody: "Checked-in, roomed, and in-progress simulation visits show up here.",
   },
   {
     id: "returned",
@@ -81,10 +81,10 @@ export function matchesCaseload(row: PatientRow, view: CaseloadView, userId?: st
     case "practice":
       return row.patient.mode === "practice";
     case "in-clinic":
+      if (row.patient.mode !== "simulation") return false;
       if (!IN_CLINIC.has(row.patient.status.encounter)) return false;
       if (!userId) return true;
-      if (row.patient.mode === "simulation") return Boolean(row.patient.viewerStation);
-      return row.patient.mode === "practice" || row.patient.ownerId === userId;
+      return Boolean(row.patient.viewerStation);
     case "returned":
       return row.latestNote?.status === "returned";
     case "awaiting":

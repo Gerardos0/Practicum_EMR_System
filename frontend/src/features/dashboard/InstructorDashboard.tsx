@@ -39,7 +39,7 @@ export default function InstructorDashboard() {
   const returned = items.filter((q) => q.note.status === "returned");
   const stale = pending.filter((q) => now - new Date(q.note.updatedAt).getTime() >= DAY_MS);
   const flagged = rows.filter((r) => r.patient.labs.some((l) => l.flag));
-  const inClinic = rows.filter((r) => r.patient.status.encounter === "Checked in" || r.patient.status.encounter === "Roomed" || r.patient.status.encounter === "In progress");
+  const inClinic = rows.filter((r) => r.patient.mode === "simulation" && (r.patient.status.encounter === "Checked in" || r.patient.status.encounter === "Roomed" || r.patient.status.encounter === "In progress"));
   const recent = (audit.data ?? []).slice(0, 8);
   const flaggedRows = flagged.slice(0, 8);
   const riskStudents = risk.data?.students.slice(0, 12) ?? [];
@@ -78,10 +78,10 @@ export default function InstructorDashboard() {
           icon={<ReplayOutlined fontSize="small" />}
         />
         <StatCard
-          label="Patients in clinic"
+          label="Simulation patients in clinic"
           value={inClinic.length}
           tone="navySoft"
-          to="/patients"
+          to="/patients?list=room"
           icon={<PeopleAltOutlined fontSize="small" />}
         />
         <StatCard

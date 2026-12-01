@@ -4,22 +4,30 @@ import { formatDate } from "../../utils/format";
 
 const FINISHED = new Set(["Checked out", "Closed"]);
 
+/**
+ * Check-in, waiting room and rooming are the simulation clinic workflow only.
+ * Class work (practice and assessment charts) never shows on those lists.
+ */
+export function inClinicWorkflow(patient: Pick<Patient, "mode">): boolean {
+  return patient.mode === "simulation";
+}
+
 /** Visit status is Checked in. A room number alone does not count until the visit is roomed. */
 export function isCheckedIn(patient: Patient): boolean {
-  if (patient.mode === "case") return false;
+  if (!inClinicWorkflow(patient)) return false;
   return patient.status.encounter === "Checked in";
 }
 
 /** Roomed or in a visit. */
 export function isInRoom(patient: Patient): boolean {
-  if (patient.mode === "case") return false;
+  if (!inClinicWorkflow(patient)) return false;
   const encounter = patient.status.encounter;
   return encounter === "Roomed" || encounter === "In progress";
 }
 
 /** Not checked in and not in a room yet. */
 export function isWaitingRoom(patient: Patient): boolean {
-  if (patient.mode === "case") return false;
+  if (!inClinicWorkflow(patient)) return false;
   if (isCheckedIn(patient) || isInRoom(patient)) return false;
   return !FINISHED.has(patient.status.encounter);
 }

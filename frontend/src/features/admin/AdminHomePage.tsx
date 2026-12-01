@@ -36,7 +36,7 @@ export default function AdminHomePage() {
     const batches = await Promise.all(courses.map(async (course) => {
       const rows = await listPatients("admin", course.id);
       return rows
-        .filter((row) => row.patient.status.encounter === "Checked in" && row.patient.mode !== "case")
+        .filter((row) => row.patient.status.encounter === "Checked in" && row.patient.mode === "simulation")
         .map((row) => ({ row, course }));
     }));
     const checkedIn = batches.flat().sort((a, b) => {
@@ -78,11 +78,11 @@ export default function AdminHomePage() {
         </Panel>
       </Box>
 
-      <Panel fill title="Checked in" flush={checkedIn.length > 0}>
+      <Panel fill simulation title="Simulation check-ins" flush={checkedIn.length > 0}>
         {board.error ? (
           <Typography color="error">The checked-in list could not be loaded.</Typography>
         ) : checkedIn.length === 0 ? (
-          <EmptyState title="No one is checked in">Patients show here when their visit status is Checked in.</EmptyState>
+          <EmptyState title="No one is checked in">Simulation patients show here when they are checked in.</EmptyState>
         ) : (
           <Box component="ul" aria-label="Patients checked in" sx={listSx}>
             {checkedIn.map(({ row, course }) => (
