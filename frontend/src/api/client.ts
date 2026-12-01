@@ -12,6 +12,9 @@ export class ApiError extends Error {
   }
 }
 
+// Reads reused for a short time. See request() below.
+const recent = new Map<string, { at: number; value: unknown }>();
+
 export const SESSION_KEY = "emr.session";
 export const SESSION_EVENT = "emr:session";
 
@@ -35,6 +38,10 @@ export function readSession(): StoredSession | null {
 }
 
 export function writeSession(session: StoredSession | null, notify = true) {
+  const before = readSession();
+  if (!session || before?.user.id !== session.user.id || before?.activeRole !== session.activeRole || before?.courseId !== session.courseId) {
+    clearReadCache();
+  }
   try {
     if (session) sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
     else sessionStorage.removeItem(SESSION_KEY);
@@ -149,7 +156,73 @@ interface RequestOptions {
   responseType?: "json" | "text" | "blob";
 }
 
-export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+const inflight = new Map<string, Promise<unknown>>();
+const RECENT_MS = 30_000;
+// Only the navigation lists are reused. Charts, notes, queues, presence and the
+// sim lab change under other people's hands, so they are always read fresh.
+const REUSABLE_PATHS = [/^\/patients$/, /^\/my-grades$/, /^\/note-templates$/, /^\/reference\/(icd10|cpt|medications)$/];
+let freshReads = 0;
+// Bumped on every clear, so a read that started before a change is not cached after it.
+let generation = 0;
+
+/** Forget every cached read. Any change made from this browser calls this. */
+export function clearReadCache() {
+  generation += 1;
+  recent.clear();
+}
+
+/**
+ * Run fn with cached reads switched off for the requests it starts right away.
+ * useAsync's reload() uses it, so a manual refresh always asks the server.
+ */
+export function withFreshReads<T>(fn: () => T): T {
+  freshReads += 1;
+  try {
+    return fn();
+  } finally {
+    freshReads -= 1;
+  }
+}
+
+/**
+ * GETs are shared while on the wire. The navigation lists (REUSABLE_PATHS) are
+ * also reused for 30 seconds, so moving between pages shows them at once. Any
+ * POST, PATCH, PUT or DELETE clears that cache, so a read after a change is fresh.
+ */
+export function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const method = options.method ?? "GET";
+  const shareable = method === "GET" && !options.responseType && options.auth !== false;
+  if (!shareable) {
+    return send<T>(path, options).then((value) => {
+      if (method !== "GET") clearReadCache();
+      return value;
+    });
+  }
+  const key = `${readSession()?.user.id ?? ""} ${path}${queryString(options.query)}`;
+  const reusable = REUSABLE_PATHS.some((pattern) => pattern.test(path));
+  if (reusable && freshReads === 0) {
+    const hit = recent.get(key);
+    if (hit && Date.now() - hit.at < RECENT_MS) return Promise.resolve(hit.value as T);
+  }
+  const pending = inflight.get(key);
+  if (pending && freshReads === 0) return pending as Promise<T>;
+  const startedAt = generation;
+  const call = send<T>(path, options)
+    .then((value) => {
+      if (reusable && startedAt === generation) recent.set(key, { at: Date.now(), value });
+      return value;
+    })
+    .finally(() => { if (inflight.get(key) === call) inflight.delete(key); });
+  inflight.set(key, call);
+  return call;
+}
+
+/** Start a read now so the page that needs it finds the answer ready. */
+export function prefetch(path: string, query?: Record<string, string | number | undefined>) {
+  request(path, { query }).catch(() => undefined);
+}
+
+async function send<T>(path: string, options: RequestOptions): Promise<T> {
   const headers = new Headers();
   let body: BodyInit | undefined;
   if (options.json !== undefined) {

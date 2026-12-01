@@ -5,6 +5,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 
 from app.api.deps import CurrentUser, DbSession
 from app.models.clinical import ClinicalNote, Course, Patient
@@ -153,7 +154,7 @@ async def list_patients(
             )
         ).all()
     )
-    visible = []
+    shown = []
     for patient in patients:
         if patient.mode == "simulation" and role == "front_desk":
             continue
@@ -162,23 +163,15 @@ async def list_patients(
                 continue
         if role not in {"student", "instructor", "admin"}:
             continue
-        note_query = select(ClinicalNote).where(ClinicalNote.patient_id == patient.id, ClinicalNote.archived.is_(False))
-        if role == "student" and patient.mode != "simulation":
-            note_query = note_query.where(ClinicalNote.author_id == user.id)
-        elif role != "student" and patient.owner_id is not None and patient.mode != "simulation":
-            note_query = note_query.where(ClinicalNote.author_id == patient.owner_id)
-        if not can(role, "note:view_sensitive"):
-            note_query = note_query.where(ClinicalNote.sensitive.is_(False))
-        latest = await db.scalar(note_query.order_by(ClinicalNote.updated_at.desc()))
-        if latest is not None and latest.sensitive:
-            await db.refresh(latest, attribute_names=["discipline"])
-            if not may_read_note(role, rows, course_id, latest):
-                latest = await db.scalar(
-                    note_query.where(ClinicalNote.sensitive.is_(False)).order_by(ClinicalNote.updated_at.desc())
-                )
+        shown.append(patient)
+    latest_by_patient = await _latest_notes(db, shown, user, role, rows, course_id)
+    stations = await _stations(db, [p.id for p in shown if p.mode == "simulation"], user.id)
+    visible = []
+    for patient in shown:
+        latest = latest_by_patient.get(patient.id)
         shown_owner = full_owner(patient)
         open_flags = sum(1 for med in patient.medications if med.status == "active" and med.flags)
-        station = await station_for(db, patient.id, user.id) if patient.mode == "simulation" else None
+        station = stations.get(patient.id) if patient.mode == "simulation" else None
         visible.append(
             {
                 "patient": patient_out(
@@ -193,6 +186,59 @@ async def list_patients(
             }
         )
     return visible
+
+
+async def _latest_notes(db, patients: list[Patient], user, role: str, rows, course_id) -> dict:
+    """Latest visible note per patient, in two queries instead of one per chart.
+
+    Same rules as before: a student sees only their own notes on non-simulation
+    charts, staff see the owner's notes on an owned chart, and protected notes
+    fall back to the latest note the viewer may read.
+    """
+    from sqlalchemy.orm import noload
+
+    if not patients:
+        return {}
+    notes = (
+        await db.scalars(
+            select(ClinicalNote)
+            .where(
+                ClinicalNote.patient_id.in_([p.id for p in patients]),
+                ClinicalNote.archived.is_(False),
+            )
+            .options(noload("*"), selectinload(ClinicalNote.discipline))
+            .order_by(ClinicalNote.updated_at.desc())
+        )
+    ).all()
+    by_id = {p.id: p for p in patients}
+    view_sensitive = can(role, "note:view_sensitive")
+    latest: dict = {}
+    for note in notes:
+        if note.patient_id in latest:
+            continue
+        patient = by_id[note.patient_id]
+        if role == "student" and patient.mode != "simulation" and note.author_id != user.id:
+            continue
+        if role != "student" and patient.owner_id is not None and patient.mode != "simulation" and note.author_id != patient.owner_id:
+            continue
+        if note.sensitive and (not view_sensitive or not may_read_note(role, rows, course_id, note)):
+            continue
+        latest[note.patient_id] = note
+    return latest
+
+
+async def _stations(db, patient_ids: list, user_id) -> dict:
+    from app.models.clinical import SimulationAssignment
+
+    if not patient_ids:
+        return {}
+    result = await db.execute(
+        select(SimulationAssignment.patient_id, SimulationAssignment.station).where(
+            SimulationAssignment.patient_id.in_(patient_ids),
+            SimulationAssignment.user_id == user_id,
+        )
+    )
+    return {pid: station for pid, station in result.all()}
 
 
 @router.post("", response_model=PatientOut, response_model_exclude_none=True)

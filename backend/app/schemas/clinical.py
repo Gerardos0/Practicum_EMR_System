@@ -383,11 +383,22 @@ class GradeCriterionOut(APIModel):
 
 
 class MyGradeOut(APIModel):
-    """A student's own graded work. Scores appear only once the note is co-signed."""
+    """One row of a student's gradebook: an assigned chart or simulation and its latest note.
 
-    note: NoteOut
+    Scores appear only once the note is co-signed. A row without a note is an
+    assignment the student has not started.
+    """
+
+    note: NoteOut | None = None
+    patient_id: str = ""
     patient_name: str
     patient_mrn: str
+    mode: str = "assessment"
+    status: str = "not_started"
+    visit_type: str | None = None
+    reason: str | None = None
+    assigned_at: datetime | None = None
+    points_possible: float | None = None
     released: bool
     total: float | None = None
     max_total: float | None = None

@@ -466,6 +466,28 @@ async def dose_check_note(
 
 
 GRADED_STATUSES = ("pending_review", "returned", "cosigned")
+NOTE_RANK = {"cosigned": 5, "pending_review": 4, "returned": 3, "signed": 2, "draft": 1}
+
+
+def _criteria_rows(scores: dict, guide: dict) -> list[dict]:
+    labels = {str(c.get("id")): c.get("label") or str(c.get("id")) for c in guide.get("criteria", [])}
+    maxes = {str(c.get("id")): c.get("max_points") for c in guide.get("criteria", [])}
+    rows = []
+    for row in scores.get("criteria") or []:
+        cid = str(row.get("id"))
+        rows.append({
+            "id": cid,
+            "label": labels.get(cid, cid),
+            "score": row.get("score"),
+            "max_points": row.get("max_points") if row.get("max_points") is not None else maxes.get(cid),
+            "feedback": row.get("feedback") or "",
+        })
+    return rows
+
+
+def _guide_total(guide: dict) -> float | None:
+    points = [float(c["max_points"]) for c in guide.get("criteria", []) if c.get("max_points") is not None]
+    return sum(points) if points else None
 
 
 @router.get("/my-grades", response_model=list[MyGradeOut], response_model_exclude_none=True)
@@ -475,57 +497,90 @@ async def my_grades(
     course_id: Annotated[uuid.UUID, Query()],
     role: Annotated[str, Query()] = "student",
 ):
-    """The signed-in student's submitted notes in this course, with feedback.
+    """The signed-in student's gradebook for this course.
 
-    Rubric scores are released only after the instructor co-signs the note, so a
-    half-graded note never shows a score.
+    One row per assigned assessment chart and per simulation the student is on,
+    with the latest note and its feedback. Rubric scores are released only after
+    the instructor co-signs the note, so a half-graded note never shows a score.
+    Practice charts are never graded and are left out.
     """
+    from sqlalchemy.orm import noload
+
+    from app.models.clinical import current_encounter
     from app.services.cases import grading_guide_for
+    from app.services.simulation import assigned_patient_ids
 
     rows = await memberships_for(db, user.id)
     require_course(role, course_id, user, rows)
+    sim_ids = await assigned_patient_ids(db, user.id, course_id)
+    patients = (
+        await db.scalars(
+            select(Patient)
+            .where(
+                Patient.course_id == course_id,
+                Patient.deleted_at.is_(None),
+                or_(
+                    and_(Patient.mode == "assessment", Patient.owner_id == user.id),
+                    and_(Patient.mode == "simulation", Patient.id.in_(sim_ids or {uuid.uuid4()})),
+                    Patient.id.in_(
+                        select(ClinicalNote.patient_id).where(
+                            ClinicalNote.author_id == user.id,
+                            ClinicalNote.archived.is_(False),
+                            ClinicalNote.mode.in_(("assessment", "simulation")),
+                        )
+                    ),
+                ),
+            )
+            .options(noload("*"), selectinload(Patient.encounters))
+            .execution_options(populate_existing=True)
+        )
+    ).all()
+    if not patients:
+        return []
     notes = (
         await db.scalars(
             select(ClinicalNote)
-            .join(Patient, Patient.id == ClinicalNote.patient_id)
             .where(
                 ClinicalNote.author_id == user.id,
                 ClinicalNote.archived.is_(False),
-                ClinicalNote.status.in_(GRADED_STATUSES),
-                ClinicalNote.mode.in_(("assessment", "simulation")),
-                Patient.course_id == course_id,
-                Patient.deleted_at.is_(None),
+                ClinicalNote.kind != "clarification",
+                ClinicalNote.patient_id.in_([p.id for p in patients]),
             )
-            .options(selectinload(ClinicalNote.discipline))
             .order_by(ClinicalNote.updated_at.desc())
         )
     ).all()
-    items = []
+    best: dict[uuid.UUID, ClinicalNote] = {}
     for note in notes:
-        patient = await load_patient(db, note.patient_id)
-        released = note.status == "cosigned"
+        current = best.get(note.patient_id)
+        if current is None or NOTE_RANK.get(note.status, 0) > NOTE_RANK.get(current.status, 0):
+            best[note.patient_id] = note
+    guides: dict[object, dict] = {}
+    items = []
+    for patient in patients:
+        note = best.get(patient.id)
+        key = patient.source_patient_id or ("course", patient.course_id)
+        if key not in guides:
+            guides[key] = await grading_guide_for(db, patient)
+        guide = guides[key]
+        released = note is not None and note.status == "cosigned"
+        visit = current_encounter(patient)
         item = {
-            "note": note_out(await _reload(db, note), include_scores=False),
+            "note": note_out(note, include_scores=False) if note is not None else None,
+            "patient_id": str(patient.id),
             "patient_name": f"{patient.last_name}, {patient.first_name}",
             "patient_mrn": patient.mrn,
+            "mode": patient.mode,
+            "status": note.status if note is not None else "not_started",
+            "visit_type": visit.type if visit is not None else None,
+            "reason": (visit.chief_complaint if visit is not None and visit.chief_complaint else patient.chief_complaint) or None,
+            "assigned_at": patient.created_at,
+            "points_possible": _guide_total(guide),
             "released": released,
             "criteria": [],
         }
-        scores = note.rubric_scores or {}
+        scores = (note.rubric_scores or {}) if note is not None else {}
         if released and scores.get("criteria"):
-            guide = await grading_guide_for(db, patient)
-            labels = {str(c.get("id")): c.get("label") or str(c.get("id")) for c in guide.get("criteria", [])}
-            maxes = {str(c.get("id")): c.get("max_points") for c in guide.get("criteria", [])}
-            criteria = []
-            for row in scores["criteria"]:
-                cid = str(row.get("id"))
-                criteria.append({
-                    "id": cid,
-                    "label": labels.get(cid, cid),
-                    "score": row.get("score"),
-                    "max_points": row.get("max_points") if row.get("max_points") is not None else maxes.get(cid),
-                    "feedback": row.get("feedback") or "",
-                })
+            criteria = _criteria_rows(scores, guide)
             scored = [c for c in criteria if c["score"] is not None]
             item["criteria"] = criteria
             item["total"] = sum(float(c["score"]) for c in scored) if scored else None
@@ -534,4 +589,6 @@ async def my_grades(
         if released:
             item["overall_feedback"] = scores.get("overall_feedback") or None
         items.append(item)
+    order = {"returned": 0, "draft": 1, "not_started": 2, "signed": 3, "pending_review": 4, "cosigned": 5}
+    items.sort(key=lambda i: (i["mode"] == "simulation", order.get(i["status"], 9), i["patient_name"]))
     return items

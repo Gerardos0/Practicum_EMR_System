@@ -61,14 +61,14 @@ async def test_reset_clears_people_and_charts_but_keeps_reference_data(db_sessio
 
 
 @pytest.mark.asyncio
-async def test_clarissa_has_two_graded_assignments_and_one_open(db_session):
+async def test_clarissa_has_two_graded_assignments(db_session):
     from app.models.clinical import ClinicalNote
 
     clarissa = await db_session.scalar(select(User).where(User.email == "clarissa.dominguez@miners.utep.edu"))
     charts = (await db_session.scalars(
         select(Patient).where(Patient.owner_id == clarissa.id, Patient.deleted_at.is_(None))
     )).all()
-    assert sorted(row.mrn for row in charts) == ["TR-10030-CD", "TR-10057-CD", "TR-10112-CD"]
+    assert sorted(row.mrn for row in charts) == ["TR-10030-CD", "TR-10112-CD"]
     for chart in charts:
         notes = (await db_session.scalars(
             select(ClinicalNote).where(
@@ -77,11 +77,61 @@ async def test_clarissa_has_two_graded_assignments_and_one_open(db_session):
                 ClinicalNote.archived.is_(False),
             )
         )).all()
-        if chart.mrn == "TR-10057-CD":
-            assert notes == []
-            assert chart.encounter_status == "In progress"
-        else:
-            assert [note.status for note in notes] == ["cosigned"]
-            assert len(notes[0].rubric_scores["criteria"]) == 5
-            assert notes[0].rubric_scores["overall_feedback"]
-            assert chart.encounter_status == "Checked out"
+        assert [note.status for note in notes] == ["cosigned"]
+        assert len(notes[0].rubric_scores["criteria"]) == 5
+        assert notes[0].rubric_scores["overall_feedback"]
+        assert chart.encounter_status == "Checked out"
+
+
+@pytest.mark.asyncio
+async def test_demo_keeps_a_short_list_of_practice_charts(db_session):
+    from app.models.clinical import Course
+
+    rows = (await db_session.execute(
+        select(Course.code, Patient.mrn)
+        .join(Course, Course.id == Patient.course_id)
+        .where(Patient.mode == "practice", Patient.deleted_at.is_(None))
+    )).all()
+    by_course: dict[str, set[str]] = {}
+    for code, mrn in rows:
+        by_course.setdefault(code, set()).add(mrn)
+    assert by_course["PHAR 5320"] == {"TR-20001", "TR-20003", "TR-20004", "TR-20005"}
+    assert by_course["PHYT 6310"] == {"TR-20002", "TR-20021"}
+
+
+@pytest.mark.asyncio
+async def test_review_queue_has_no_one_line_filler(db_session):
+    from app.models.clinical import ClinicalNote
+
+    rows = (await db_session.execute(
+        select(Patient.mrn, ClinicalNote.content)
+        .join(Patient, Patient.id == ClinicalNote.patient_id)
+        .where(
+            Patient.deleted_at.is_(None),
+            ClinicalNote.archived.is_(False),
+            ClinicalNote.status.in_(["pending_review", "returned", "cosigned"]),
+        )
+    )).all()
+    assert rows
+    filler = {"Follow-up from last week.", "Student plan is too thin.", "Pain with the activity that brought them in.", "Still limited."}
+    assert [mrn for mrn, content in rows if set((content or {}).values()) & filler] == []
+
+
+@pytest.mark.asyncio
+async def test_startup_renames_placeholder_records_from_older_seeds(db_session):
+    from app.scripts.seed import _legacy_cleanup
+
+    student = await db_session.scalar(select(User).where(User.email == "mateo.flores@miners.utep.edu"))
+    student.email, student.first_name, student.last_name = "peter.parker@miners.utep.edu", "Peter", "Parker"
+    chart = await db_session.scalar(select(Patient).where(Patient.mrn == "TR-10057-DR"))
+    chart.first_name, chart.last_name = "Albert", "Einstein"
+    rosa = await db_session.scalar(select(Patient).where(Patient.mrn == "TR-20001"))
+    rosa.practice_label, rosa.encounter_status = "Test Patient A", "Checked in"
+    await db_session.flush()
+
+    await _legacy_cleanup(db_session)
+
+    assert (student.email, student.first_name, student.last_name) == ("mateo.flores@miners.utep.edu", "Mateo", "Flores")
+    assert (chart.first_name, chart.last_name) == ("Arturo", "Escobedo")
+    assert rosa.practice_label == "Practice: Hypertension"
+    assert rosa.encounter_status == "In progress"

@@ -191,7 +191,6 @@ function NavContent({ onNavigate, collapsed }: { onNavigate?: () => void; collap
             </>
           );
           const props = {
-            key: item.to,
             startIcon: item.icon,
             onClick: onNavigate,
             "aria-label": item.label,
@@ -214,6 +213,7 @@ function NavContent({ onNavigate, collapsed }: { onNavigate?: () => void; collap
           };
           return item.tabId ? (
             <Button
+              key={item.to}
               {...props}
               component={Link}
               to={item.to}
@@ -224,6 +224,7 @@ function NavContent({ onNavigate, collapsed }: { onNavigate?: () => void; collap
             </Button>
           ) : (
             <Button
+              key={item.to}
               {...props}
               component={NavLink}
               to={item.to}

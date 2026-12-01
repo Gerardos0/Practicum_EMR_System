@@ -11,6 +11,7 @@ import { useAsync } from "../../utils/useAsync";
 import CountTabs from "../../components/CountTabs";
 import EmptyState from "../../components/EmptyState";
 import { usePageHeading } from "../../components/usePageHeading";
+import { usePharmacyCourse } from "./usePharmacyCourse";
 import AssignCaseDialog from "./components/AssignCaseDialog";
 import StatusBoard from "./StatusBoard";
 import TrackerRow from "./TrackerRow";
@@ -32,7 +33,10 @@ export default function PatientListPage({ scope = "class" }: Props) {
   const query = params.get("q") ?? "";
   const view = isStudent && scope === "class" ? parseCaseloadView(params.get("view")) : undefined;
   const viewMeta = view ? caseloadViewMeta(view) : undefined;
-  usePageHeading(scope === "simulation" ? null : viewMeta?.label ?? "Patients");
+  const pharmacy = usePharmacyCourse();
+  // Match the side nav label, so the page a student opens is called what they clicked.
+  const listName = isStudent ? (pharmacy ? "EMR" : "My Patients") : "Patients";
+  usePageHeading(scope === "simulation" ? null : viewMeta?.label ?? listName);
   const [resetTarget, setResetTarget] = useState<PatientRow>();
   const [unassignTarget, setUnassignTarget] = useState<PatientRow>();
   const [assignOpen, setAssignOpen] = useState(false);
