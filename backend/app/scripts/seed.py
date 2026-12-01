@@ -206,6 +206,7 @@ async def _seed_courses_and_people(db, roles, disciplines, password: str | None)
     await _mixed_names(db, phar, pt, daniel, luis, gerardo, joe, pharmacy, therapy, hashed)
     await _simulations(db, gerardo)
     await _clarissa_work(db, gerardo)
+    await _retire_clutter(db)
 
 
 async def _course(db, code: str, title: str, term: str, rubric: str, *, guardrail_profile: str = "practicum") -> Course:
@@ -1856,8 +1857,7 @@ async def _simulations(db, instructor: User) -> None:
         await db.flush()
 
 
-# Clarissa Dominguez (student, PHAR 5320): two finished, graded assignments and one
-# assigned chart she has not started.
+# Clarissa Dominguez (student, PHAR 5320): two finished, graded assignments.
 CLARISSA = "clarissa.dominguez@miners.utep.edu"
 CLARISSA_DONE = (
     {
@@ -1919,10 +1919,29 @@ CLARISSA_DONE = (
         "cosign_comment": "Co-signed. Nice job addressing his statin worries.",
     },
 )
-CLARISSA_OPEN = "TR-10057-CD"
 # Notes older than this came from earlier seeds. Newer ones are real demo work and are never touched.
 SEED_CUTOFF = datetime(2026, 11, 1, tzinfo=timezone.utc)
-CLARISSA_RETIRED = ("TR-CASE-MAYA-CD",)
+CLARISSA_RETIRED = ("TR-CASE-MAYA-CD", "TR-10057-CD")
+
+# Practice charts kept for the demo: four pharmacy (Rosa, Elena, Hector, Priya) and two PT
+# (Marcus, Sofia). These others are hidden (soft-deleted, not removed) to cut clutter.
+RETIRED_PRACTICE = (
+    "TR-20006", "TR-20007", "TR-20008", "TR-20009", "TR-20022",
+    "TR-X-PADILLA", "TR-X-LUNA", "TR-X-RIVERA", "TR-X-MORALES", "TR-X-HERNANDEZ",
+    "TR-X-AGUILAR", "TR-X-FUENTES", "TR-X-PATEL",
+)
+
+
+async def _retire_clutter(db) -> None:
+    when = datetime.now(timezone.utc)
+    rows = (await db.scalars(
+        select(Patient).where(
+            Patient.mrn.in_(RETIRED_PRACTICE), Patient.mode == "practice", Patient.deleted_at.is_(None),
+        )
+    )).all()
+    for row in rows:
+        row.deleted_at = when
+    await db.flush()
 
 
 async def _clarissa_work(db, reviewer: User) -> None:
@@ -1979,20 +1998,6 @@ async def _clarissa_work(db, reviewer: User) -> None:
             if visit.closed_at is None:
                 visit.status = "Checked out"
                 visit.closed_at = item["cosigned"]
-    open_chart = await db.scalar(select(Patient).where(Patient.mrn == CLARISSA_OPEN, Patient.owner_id == clarissa.id))
-    if open_chart is not None:
-        drafts = (await db.scalars(
-            select(ClinicalNote).where(
-                ClinicalNote.patient_id == open_chart.id,
-                ClinicalNote.author_id == clarissa.id,
-                ClinicalNote.archived.is_(False),
-                ClinicalNote.created_at < SEED_CUTOFF,
-            )
-        )).all()
-        for row in drafts:
-            row.archived = True
-        if open_chart.encounter_status in PRE_VISIT:
-            open_chart.encounter_status = "In progress"
     for mrn in CLARISSA_RETIRED:
         extra = await db.scalar(select(Patient).where(Patient.mrn == mrn, Patient.owner_id == clarissa.id))
         if extra is not None and extra.deleted_at is None:
@@ -2240,6 +2245,7 @@ async def ensure_live_demo() -> None:
         await _demo_case_work(db, maya, andre, ana, clarissa, luis, gerardo, pharmacy, therapy)
         await _simulations(db, gerardo)
         await _clarissa_work(db, gerardo)
+        await _retire_clutter(db)
         if already is None:
             await _deactivate_demo(db, noah, phar, student, gerardo)
         await db.commit()

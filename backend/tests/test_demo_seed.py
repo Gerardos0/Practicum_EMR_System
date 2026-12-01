@@ -61,14 +61,14 @@ async def test_reset_clears_people_and_charts_but_keeps_reference_data(db_sessio
 
 
 @pytest.mark.asyncio
-async def test_clarissa_has_two_graded_assignments_and_one_open(db_session):
+async def test_clarissa_has_two_graded_assignments(db_session):
     from app.models.clinical import ClinicalNote
 
     clarissa = await db_session.scalar(select(User).where(User.email == "clarissa.dominguez@miners.utep.edu"))
     charts = (await db_session.scalars(
         select(Patient).where(Patient.owner_id == clarissa.id, Patient.deleted_at.is_(None))
     )).all()
-    assert sorted(row.mrn for row in charts) == ["TR-10030-CD", "TR-10057-CD", "TR-10112-CD"]
+    assert sorted(row.mrn for row in charts) == ["TR-10030-CD", "TR-10112-CD"]
     for chart in charts:
         notes = (await db_session.scalars(
             select(ClinicalNote).where(
@@ -77,11 +77,23 @@ async def test_clarissa_has_two_graded_assignments_and_one_open(db_session):
                 ClinicalNote.archived.is_(False),
             )
         )).all()
-        if chart.mrn == "TR-10057-CD":
-            assert notes == []
-            assert chart.encounter_status == "In progress"
-        else:
-            assert [note.status for note in notes] == ["cosigned"]
-            assert len(notes[0].rubric_scores["criteria"]) == 5
-            assert notes[0].rubric_scores["overall_feedback"]
-            assert chart.encounter_status == "Checked out"
+        assert [note.status for note in notes] == ["cosigned"]
+        assert len(notes[0].rubric_scores["criteria"]) == 5
+        assert notes[0].rubric_scores["overall_feedback"]
+        assert chart.encounter_status == "Checked out"
+
+
+@pytest.mark.asyncio
+async def test_demo_keeps_a_short_list_of_practice_charts(db_session):
+    from app.models.clinical import Course
+
+    rows = (await db_session.execute(
+        select(Course.code, Patient.mrn)
+        .join(Course, Course.id == Patient.course_id)
+        .where(Patient.mode == "practice", Patient.deleted_at.is_(None))
+    )).all()
+    by_course: dict[str, set[str]] = {}
+    for code, mrn in rows:
+        by_course.setdefault(code, set()).add(mrn)
+    assert by_course["PHAR 5320"] == {"TR-20001", "TR-20003", "TR-20004", "TR-20005"}
+    assert by_course["PHYT 6310"] == {"TR-20002", "TR-20021"}
