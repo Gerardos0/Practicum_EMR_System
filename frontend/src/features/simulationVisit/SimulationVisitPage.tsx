@@ -138,6 +138,7 @@ export default function SimulationVisitPage() {
 
         <VisitPanels
           step={progress.current}
+          closed={progress.closed}
           patient={p}
           onChange={onPatientChange}
         />
@@ -154,7 +155,11 @@ export default function SimulationVisitPage() {
           }}
         >
           <Typography variant="body2" color="text.secondary" sx={{ flex: 1, minWidth: 180 }}>
-            Next: {progress.steps.find((step) => step.current)?.label ?? "Finish visit"}
+            {progress.closed
+              ? "Visit complete"
+              : progress.waitingOnInstructor
+                ? "Waiting for your instructor to co-sign"
+                : `Next: ${progress.steps.find((step) => step.current)?.label ?? "Finish visit"}`}
           </Typography>
           <Button
             variant="contained"

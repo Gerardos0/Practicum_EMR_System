@@ -192,3 +192,41 @@ async def test_simulation_handoff_closes_note_and_keeps_assessment_private(clien
     actors = {row["actorId"] for row in vital_rows}
     assert sim["people"][NURSE] in actors
     assert len(actors) >= 2  # nurse + instructor coaching vital
+
+
+@pytest.mark.asyncio
+async def test_chart_edits_keep_the_viewers_station(client):
+    """Visit Mode reads viewerStation from every chart response. An edit must not drop it."""
+    sim = await _start(client)
+    chart_id = sim["chart"]["id"]
+
+    opened = await client.get(f"/api/v1/patients/{chart_id}", headers=sim["nurse"], params={"role": "student"})
+    assert opened.json()["viewerStation"] == "nurse"
+
+    vital = await client.post(
+        f"/api/v1/patients/{chart_id}/vitals",
+        headers=sim["nurse"],
+        params={"role": "student"},
+        json={"label": "BP", "value": "118/76 mmHg"},
+    )
+    assert vital.status_code == 200, vital.text
+    assert vital.json()["viewerStation"] == "nurse"
+
+    lung = await client.post(
+        f"/api/v1/patients/{chart_id}/lung-sounds",
+        headers=sim["nurse"],
+        params={"role": "student"},
+        json={"location": "RUL", "finding": "clear"},
+    )
+    assert lung.status_code == 200, lung.text
+    assert lung.json()["viewerStation"] == "nurse"
+
+    # Class charts never carry a station.
+    instructor_vital = await client.post(
+        f"/api/v1/patients/{chart_id}/vitals",
+        headers=sim["instructor"],
+        params={"role": "instructor"},
+        json={"label": "Pulse", "value": "72"},
+    )
+    assert instructor_vital.status_code == 200, instructor_vital.text
+    assert "viewerStation" not in instructor_vital.json()
