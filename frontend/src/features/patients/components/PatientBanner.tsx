@@ -6,7 +6,8 @@ import { getPatientPhoto } from "../../../api/patients";
 import { listOpened } from "../../../api/chart";
 import { useAsync } from "../../../utils/useAsync";
 import { formatDate } from "../../../utils/format";
-import { utep } from "../../../theme/tokens";
+import { simulation as sim, utep } from "../../../theme/tokens";
+import { SimulationBadge, SimulationBanner } from "../../../components/SimulationMode";
 import { useSession } from "../../auth/useSession";
 import { phaseChip } from "../simulation";
 import { placeLabel } from "../tracker";
@@ -38,6 +39,7 @@ export default function PatientBanner({ patient: p, onEditStatus, compact, extra
   }, [activeRole, p.hasPhoto, p.id]);
   const shownPhoto = p.hasPhoto && photo?.id === p.id ? photo.src : undefined;
   const phase = phaseChip(p.simulationPhase);
+  const isSim = p.mode === "simulation";
   const openedLine = (opened.data ?? []).length
     ? `Opened by ${opened.data!.map((person) => person.station ? `${person.name} (${person.station})` : person.name).join(", ")}`
     : "";
@@ -54,7 +56,7 @@ export default function PatientBanner({ patient: p, onEditStatus, compact, extra
   const weight = latestVital(p, "Weight");
   const location = placeLabel(p);
   const statusItems: [string, string][] = [
-    ["Visit", p.status.encounter],
+    ...(isSim ? ([["Visit", p.status.encounter]] as [string, string][]) : []),
     ...(location ? ([["Location", location]] as [string, string][]) : []),
     ["Setting", p.status.careSetting],
     ["Record", p.status.lifecycle],
@@ -64,7 +66,12 @@ export default function PatientBanner({ patient: p, onEditStatus, compact, extra
   ];
 
   return (
-    <Paper component="section" aria-label="Patient" sx={card}>
+    <Paper
+      component="section"
+      aria-label={isSim ? "Patient, simulation mode" : "Patient"}
+      sx={isSim ? { ...card, boxShadow: `inset 0 0 0 2px ${sim.red}` } : card}
+    >
+      {isSim && <SimulationBanner detail="Simulation patient, not a class assignment" />}
       <Box
         sx={{
           p: compact ? 2 : 2.5,
@@ -104,6 +111,7 @@ export default function PatientBanner({ patient: p, onEditStatus, compact, extra
             {`, Height ${height || "not recorded"}, Weight ${weight || "not recorded"}, Code status ${p.codeStatus || "not documented"}`}
           </Typography>
           <Box sx={{ display: "flex", gap: 1, mt: 1, flexWrap: "wrap", alignItems: "center" }}>
+            {isSim && <SimulationBadge />}
             {statusLabel && <Chip size="small" label={statusLabel} sx={statusChip} />}
             {p.codeStatus && (
               <Chip

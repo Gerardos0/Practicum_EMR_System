@@ -2,7 +2,8 @@ import type { ReactNode } from "react";
 import { Box, Chip, Link, Paper, Typography } from "@mui/material";
 import { Link as RouterLink } from "react-router-dom";
 import type { EncounterStatus } from "../../../types";
-import { utep } from "../../../theme/tokens";
+import { simulation as sim, utep } from "../../../theme/tokens";
+import { SimulationBadge } from "../../../components/SimulationMode";
 
 const NAVY_SOFT = "#E8ECF5";
 
@@ -73,10 +74,12 @@ interface PanelProps {
   flush?: boolean;
   /** Stretch to the row and scroll the body instead of the page. */
   fill?: boolean;
+  /** Red simulation accent and badge. */
+  simulation?: boolean;
   children: ReactNode;
 }
 
-export function Panel({ title, subtitle, action, accent, flush, fill, children }: PanelProps) {
+export function Panel({ title, subtitle, action, accent, flush, fill, simulation: isSim, children }: PanelProps) {
   return (
     <Paper
       component="section" aria-label={title}
@@ -88,6 +91,7 @@ export function Panel({ title, subtitle, action, accent, flush, fill, children }
         pt: flush ? 1.5 : 2,
         pb: flush ? 0 : 2,
         ...(accent && { borderTop: `4px solid ${utep.orange}` }),
+        ...(isSim && { borderTop: `4px solid ${sim.red}`, boxShadow: `inset 0 0 0 1px ${sim.red}` }),
         ...(fill && {
           height: { md: "100%" },
           minHeight: { md: 0 },
@@ -97,7 +101,10 @@ export function Panel({ title, subtitle, action, accent, flush, fill, children }
       }}
     >
       <Box sx={{ display: "flex", alignItems: "baseline", gap: 2, flexShrink: 0, mb: subtitle ? 0.25 : 1, px: flush ? 2 : 0 }}>
-        <Typography component="h2" variant="h6" sx={{ flex: 1, color: utep.navy, fontSize: 16 }}>{title}</Typography>
+        <Typography component="h2" variant="h6" sx={{ flex: 1, color: utep.navy, fontSize: 16 }}>
+          {title}
+          {isSim && <SimulationBadge label="Simulation mode" sx={{ ml: 1, verticalAlign: "middle" }} />}
+        </Typography>
         {action && (
           <Link component={RouterLink} to={action.to} underline="hover" sx={{ fontWeight: 600, fontSize: 14, color: utep.navy, whiteSpace: "nowrap" }}>
             {action.label}

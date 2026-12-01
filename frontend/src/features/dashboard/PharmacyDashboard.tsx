@@ -66,6 +66,7 @@ export default function PharmacyDashboard() {
       {rows.loading && !rows.data ? <LinearProgress aria-label="Loading patients" /> : (
         <PharmacyWorklist
           rows={searched}
+          hasSimulation={(rows.data ?? []).some((r) => r.patient.mode === "simulation")}
           query={query}
           onAssign={() => setAssignOpen(true)}
           onReset={setResetTarget}

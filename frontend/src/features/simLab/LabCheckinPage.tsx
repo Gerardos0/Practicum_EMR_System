@@ -7,6 +7,7 @@ import { useSession } from "../auth/useSession";
 import { useAsync } from "../../utils/useAsync";
 import { usePageHeading } from "../../components/usePageHeading";
 import PageError from "../../components/PageError";
+import { SimulationBanner } from "../../components/SimulationMode";
 import { listRoster } from "../../api/roster";
 import {
   assignSimLab, assignmentSummary, clearSimLabAssignment,
@@ -156,6 +157,7 @@ export default function LabCheckinPage() {
 
   return (
     <Box sx={{ display: "grid", gap: 2, maxWidth: 1100, mx: "auto" }}>
+      <SimulationBanner detail="Sim lab check-in" sx={{ borderRadius: 1.5 }} />
       <Typography sx={{ color: utep.ink2, textAlign: "center", maxWidth: 640, mx: "auto", lineHeight: 1.5 }}>
         Choose a student, then click a bed. Testing and exam rooms can be booked again for a later hour.
       </Typography>

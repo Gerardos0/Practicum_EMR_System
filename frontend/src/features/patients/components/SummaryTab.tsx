@@ -56,7 +56,9 @@ export default function SummaryTab({ patient: p, notes, onAdvance, onChange }: P
   const [error, setError] = useState("");
   const [now] = useState(() => Date.now());
 
-  const idx = FLOW.indexOf(p.status.encounter);
+  // Check-in / rooming / discharge is the simulation clinic workflow only.
+  const clinicFlow = p.mode === "simulation";
+  const idx = clinicFlow ? FLOW.indexOf(p.status.encounter) : -1;
   const next = idx >= 0 && idx < FLOW.length - 1 ? FLOW[idx + 1] : undefined;
   const needsCosign = next === "Checked out" && p.mode === "assessment" && !notes.some((n) => n.status === "cosigned");
   const checkIn = (p.visits ?? []).find((visit) => visit.current && visit.checkedInByName)
@@ -164,10 +166,10 @@ export default function SummaryTab({ patient: p, notes, onAdvance, onChange }: P
           <Typography variant="body2">{nextStep.body}</Typography>
         </Alert>
       )}
-      {p.status.encounter === "Scheduled" && chartable && (
+      {clinicFlow && p.status.encounter === "Scheduled" && chartable && (
         <Alert severity="info">Check the patient in, then write and sign the note. After it's signed, correct it with an addendum.</Alert>
       )}
-      {(p.status.encounter === "Checked in" || p.status.encounter === "Roomed" || p.status.encounter === "In progress") && chartable && (
+      {clinicFlow && (p.status.encounter === "Checked in" || p.status.encounter === "Roomed" || p.status.encounter === "In progress") && chartable && (
         <Alert severity="info">This visit is checked in. Write the note and sign it. Add an addendum later if you need to.</Alert>
       )}
       {needsCosign && isAuthor && (
@@ -182,9 +184,9 @@ export default function SummaryTab({ patient: p, notes, onAdvance, onChange }: P
           <Box sx={{ flex: 1, minWidth: 200 }}>
             <Typography component="h2" variant="h6" sx={{ color: utep.navy }}>{p.encounter.type}</Typography>
             <Typography variant="body2" color="text.secondary">
-              {formatDate(p.encounter.date)} · visit {p.status.encounter.toLowerCase()} · {p.status.careSetting.toLowerCase()}
+              {formatDate(p.encounter.date)}{clinicFlow ? ` · visit ${p.status.encounter.toLowerCase()}` : ""} · {p.status.careSetting.toLowerCase()}
             </Typography>
-            {checkIn?.checkedInByName && (
+            {clinicFlow && checkIn?.checkedInByName && (
               <Typography variant="body2" color="text.secondary">
                 Checked in by {checkIn.checkedInByName}{checkIn.checkedInAt ? ` · ${formatDateTime(checkIn.checkedInAt)}` : ""}
               </Typography>

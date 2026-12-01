@@ -100,6 +100,7 @@ export default function ReviewQueuePage() {
                     primary={templateName(note.templateId)}
                     secondary={note.signedAt ? formatDateTime(note.signedAt) : "Not signed"}
                     onOpen={open}
+                    simulation={note.mode === "simulation" || patient.mode === "simulation"}
                     ariaLabel={`Review note by ${note.authorName}`}
                     note={<NoteStatusChip status={note.status} />}
                     actions={(

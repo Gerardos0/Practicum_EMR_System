@@ -18,6 +18,7 @@ import EmptyState from "../../components/EmptyState";
 import TrackerRow from "../patients/TrackerRow";
 import { Panel, StatCard, StatGrid } from "./components/DashboardParts";
 import { DAY_MS, patientName, since } from "./dashboardFormat";
+import { visitStatusLabel } from "../patients/tracker";
 import { actionLabel } from "../admin/auditLabels";
 const listSx = { listStyle: "none", m: 0, p: 0, containerType: "inline-size" } as const;
 
@@ -39,7 +40,7 @@ export default function InstructorDashboard() {
   const returned = items.filter((q) => q.note.status === "returned");
   const stale = pending.filter((q) => now - new Date(q.note.updatedAt).getTime() >= DAY_MS);
   const flagged = rows.filter((r) => r.patient.labs.some((l) => l.flag));
-  const inClinic = rows.filter((r) => r.patient.status.encounter === "Checked in" || r.patient.status.encounter === "Roomed" || r.patient.status.encounter === "In progress");
+  const inClinic = rows.filter((r) => r.patient.mode === "simulation" && (r.patient.status.encounter === "Checked in" || r.patient.status.encounter === "Roomed" || r.patient.status.encounter === "In progress"));
   const recent = (audit.data ?? []).slice(0, 8);
   const flaggedRows = flagged.slice(0, 8);
   const riskStudents = risk.data?.students.slice(0, 12) ?? [];
@@ -77,13 +78,15 @@ export default function InstructorDashboard() {
           to="/review?status=returned"
           icon={<ReplayOutlined fontSize="small" />}
         />
-        <StatCard
-          label="Patients in clinic"
-          value={inClinic.length}
-          tone="navySoft"
-          to="/patients"
-          icon={<PeopleAltOutlined fontSize="small" />}
-        />
+        {rows.some((r) => r.patient.mode === "simulation") && (
+          <StatCard
+            label="Simulation patients in clinic"
+            value={inClinic.length}
+            tone="navySoft"
+            to="/patients?list=room"
+            icon={<PeopleAltOutlined fontSize="small" />}
+          />
+        )}
         <StatCard
           label="Flagged labs"
           value={flagged.length}
@@ -108,6 +111,7 @@ export default function InstructorDashboard() {
                   primary="Waiting for review"
                   secondary={since(q.note.updatedAt, now)}
                   onOpen={() => navigate(`/review/${q.note.id}`)}
+                  simulation={q.note.mode === "simulation" || q.patient.mode === "simulation"}
                   ariaLabel={`Review note by ${q.note.authorName}`}
                   actions={(
                     <Button size="small" variant="contained" color="secondary" onClick={() => navigate(`/review/${q.note.id}`)}>
@@ -185,8 +189,8 @@ export default function InstructorDashboard() {
                   isStudent={false}
                   userId={user.id}
                   onOpen={() => navigate(`/patients/${row.patient.id}`)}
-                  primary={lab ? `${lab.name} ${lab.value} ${lab.unit}` : row.patient.status.encounter}
-                  secondary={lab?.flag ? `${lab.flag} · ${row.patient.status.encounter}` : row.patient.status.encounter}
+                  primary={lab ? `${lab.name} ${lab.value} ${lab.unit}` : visitStatusLabel(row.patient)}
+                  secondary={lab?.flag ? `${lab.flag} · ${visitStatusLabel(row.patient)}` : visitStatusLabel(row.patient)}
                 />
               );
             })}

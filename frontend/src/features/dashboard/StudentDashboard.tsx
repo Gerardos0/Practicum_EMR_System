@@ -14,6 +14,7 @@ import { useSession } from "../auth/useSession";
 import { useAsync } from "../../utils/useAsync";
 import EmptyState from "../../components/EmptyState";
 import { Panel, StatCard, StatGrid } from "./components/DashboardParts";
+import { visitStatusLabel } from "../patients/tracker";
 import { DAY_MS, since } from "./dashboardFormat";
 const listSx = { listStyle: "none", m: 0, p: 0, containerType: "inline-size" } as const;
 
@@ -64,13 +65,15 @@ export default function StudentDashboard() {
           to={caseloadHref("simulations")}
           icon={<MonitorHeartOutlined fontSize="small" />}
         />
-        <StatCard
-          label="In clinic now"
-          value={inProgress.length}
-          tone="orangeSoft"
-          to={caseloadHref("in-clinic")}
-          icon={<PeopleAltOutlined fontSize="small" />}
-        />
+        {simulations.length > 0 && (
+          <StatCard
+            label="Sim clinic now"
+            value={inProgress.length}
+            tone="orangeSoft"
+            to={caseloadHref("in-clinic")}
+            icon={<PeopleAltOutlined fontSize="small" />}
+          />
+        )}
         <StatCard
           label="Returned notes"
           value={returned.length}
@@ -102,7 +105,7 @@ export default function StudentDashboard() {
       </StatGrid>
 
       {simulations.length > 0 && (
-        <Panel title="Live simulations" accent flush action={{ label: "All simulations", to: caseloadHref("simulations") }}>
+        <Panel title="Live simulations" simulation flush action={{ label: "All simulations", to: caseloadHref("simulations") }}>
           <Box component="ul" aria-label="Live simulations" sx={listSx}>
             {simulations.slice(0, 6).map((row) => (
               <TrackerRow
@@ -169,7 +172,7 @@ export default function StudentDashboard() {
                   isStudent
                   userId={user.id}
                   onOpen={() => open(row)}
-                  primary={lab ? `${lab.name} ${lab.value} ${lab.unit}` : row.patient.status.encounter}
+                  primary={lab ? `${lab.name} ${lab.value} ${lab.unit}` : visitStatusLabel(row.patient)}
                   secondary={lab?.flag ? `Flagged ${lab.flag}` : undefined}
                 />
               );

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Box, Typography } from "@mui/material";
-import { utep } from "../theme/tokens";
+import { simulation as sim, utep } from "../theme/tokens";
+import { SimulationBadge } from "./SimulationMode";
 
 const WIDE = "@container (min-width: 720px)";
 
@@ -16,10 +17,12 @@ interface Props {
   note?: ReactNode;
   actions?: ReactNode;
   wrap?: boolean;
+  /** Marks the row as simulation work (red accent and badge). */
+  simulation?: boolean;
 }
 
 export default function CensusRow({
-  initials, title, meta, primary, secondary, highlight = false, onOpen, ariaLabel, note, actions, wrap = false,
+  initials, title, meta, primary, secondary, highlight = false, onOpen, ariaLabel, note, actions, wrap = false, simulation = false,
 }: Props) {
   const hasNote = note != null;
   const hasEnd = hasNote || actions != null;
@@ -39,8 +42,9 @@ export default function CensusRow({
         px: { xs: 1.5, sm: 2 },
         py: 1.25,
         borderTop: `1px solid ${utep.line}`,
-        bgcolor: highlight ? utep.orangeSoft : "#fff",
-        "&:hover": { bgcolor: highlight ? "#FBE4CF" : "#F7F8FB" },
+        bgcolor: simulation ? sim.soft : highlight ? utep.orangeSoft : "#fff",
+        "&:hover": { bgcolor: simulation ? sim.softHover : highlight ? "#FBE4CF" : "#F7F8FB" },
+        ...(simulation && { boxShadow: `inset 4px 0 0 ${sim.red}` }),
         [WIDE]: {
           alignItems: "center",
           gridTemplateColumns: hasNote
@@ -79,11 +83,11 @@ export default function CensusRow({
           aria-label={ariaLabel}
           sx={{ ...nameButtonSx, gridArea: "name" }}
         >
-          <NameLines title={title} meta={meta} />
+          <NameLines title={title} meta={meta} simulation={simulation} />
         </Box>
       ) : (
         <Box sx={{ gridArea: "name", minWidth: 0 }}>
-          <NameLines title={title} meta={meta} />
+          <NameLines title={title} meta={meta} simulation={simulation} />
         </Box>
       )}
 
@@ -121,9 +125,10 @@ export default function CensusRow({
   );
 }
 
-function NameLines({ title, meta }: { title: string; meta?: string }) {
+function NameLines({ title, meta, simulation = false }: { title: string; meta?: string; simulation?: boolean }) {
   return (
     <>
+      {simulation && <SimulationBadge sx={{ mb: 0.5, height: 18, fontSize: 10 }} />}
       <Typography noWrap sx={{ fontWeight: 800, color: utep.navy, fontSize: 16, lineHeight: 1.2 }}>
         {title}
       </Typography>

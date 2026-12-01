@@ -4,10 +4,11 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import type { PatientRow } from "../../api/patients";
 import { useSession } from "../auth/useSession";
 import { can } from "../../utils/permissions";
-import { utep } from "../../theme/tokens";
+import { simulation, utep } from "../../theme/tokens";
 import CountTabs from "../../components/CountTabs";
 import EmptyState from "../../components/EmptyState";
-import { byPatientName, byRoom, isAssignedTo, isCheckedIn, isInRoom, isWaitingRoom, placeLabel } from "./tracker";
+import { SimulationBadge } from "../../components/SimulationMode";
+import { byPatientName, byRoom, isAssignedTo, isCheckedIn, isInRoom, isWaitingRoom, placeLabel, visitStatusLabel } from "./tracker";
 
 interface Props {
   rows: PatientRow[];
@@ -15,6 +16,8 @@ interface Props {
   onAssign: () => void;
   onReset: (row: PatientRow) => void;
   onUnassign: (row: PatientRow) => void;
+  /** Show the sim waiting / checked in / room tabs. Off when the course has no simulation patients. */
+  hasSimulation?: boolean;
 }
 
 type BoardList = "mine" | "checked" | "room" | "waiting";
@@ -25,7 +28,7 @@ function parseList(value: string | null): BoardList | undefined {
   return LISTS.find((id) => id === value);
 }
 
-export default function PharmacyWorklist({ rows, query, onAssign, onReset, onUnassign }: Props) {
+export default function PharmacyWorklist({ rows, query, onAssign, onReset, onUnassign, hasSimulation }: Props) {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const { user, activeRole } = useSession();
@@ -42,7 +45,7 @@ export default function PharmacyWorklist({ rows, query, onAssign, onReset, onUna
     .filter((row) => (isStudent ? isAssignedTo(row.patient, user.id) : Boolean(row.patient.ownerId)))
     .sort(byPatientName);
 
-  const lists: { id: BoardList; label: string; rows: PatientRow[]; emptyTitle: string; emptyBody: string }[] = [
+  const allLists: { id: BoardList; label: string; rows: PatientRow[]; emptyTitle: string; emptyBody: string }[] = [
     {
       id: "mine",
       label: isStudent ? "My list" : "Assigned",
@@ -52,26 +55,29 @@ export default function PharmacyWorklist({ rows, query, onAssign, onReset, onUna
     },
     {
       id: "waiting",
-      label: "Waiting room",
+      label: "Sim waiting room",
       rows: waiting,
-      emptyTitle: "The waiting room is empty",
-      emptyBody: "Patients show up here until they are checked in.",
+      emptyTitle: "The simulation waiting room is empty",
+      emptyBody: "Simulation patients show up here until they are checked in. Class assignments are on the first tab.",
     },
     {
       id: "checked",
-      label: "Checked in",
+      label: "Sim checked in",
       rows: checkedIn,
-      emptyTitle: "No one is checked in",
-      emptyBody: "Checking a patient in moves them here. Rooming them moves them to In a room.",
+      emptyTitle: "No simulation patient is checked in",
+      emptyBody: "Checking a simulation patient in moves them here. Rooming them moves them to Sim in a room.",
     },
     {
       id: "room",
-      label: "In a room",
+      label: "Sim in a room",
       rows: inRoom,
-      emptyTitle: "No one is in a room",
-      emptyBody: "Roomed and in-progress visits show up here.",
+      emptyTitle: "No simulation patient is in a room",
+      emptyBody: "Roomed and in-progress simulation visits show up here.",
     },
   ];
+  // Check-in, waiting room and rooming belong to simulation only. Class work never shows them.
+  const showClinic = hasSimulation ?? rows.some((row) => row.patient.mode === "simulation");
+  const lists = showClinic ? allLists : allLists.filter((list) => list.id === "mine");
   const current = lists.find((list) => list.id === active) ?? lists[0];
   const selected = current.rows.find((row) => row.patient.id === picked) ?? current.rows[0];
 
@@ -87,7 +93,7 @@ export default function PharmacyWorklist({ rows, query, onAssign, onReset, onUna
         ariaLabel="Pharmacy lists"
         idPrefix="pharmacy-tab"
         panelId="pharmacy-panel"
-        value={active}
+        value={current.id}
         onChange={(id) => select(id as BoardList)}
         tabs={lists.map((list) => ({ id: list.id, label: list.label, count: list.rows.length }))}
         action={canAssign ? (
@@ -146,19 +152,24 @@ export default function PharmacyWorklist({ rows, query, onAssign, onReset, onUna
                       <Box
                         component="tr"
                         onClick={() => setPicked(patient.id)}
-                        sx={{ bgcolor: open ? utep.orangeSoft : "#fff", cursor: "pointer" }}
+                        sx={{
+                          bgcolor: patient.mode === "simulation" ? simulation.soft : open ? utep.orangeSoft : "#fff",
+                          cursor: "pointer",
+                          ...(patient.mode === "simulation" && { "& > td:first-of-type": { boxShadow: `inset 4px 0 0 ${simulation.red}` } }),
+                        }}
                       >
                         <Box component="td">{placeLabel(patient) || "—"}</Box>
                         <Box component="td">
+                          {patient.mode === "simulation" && <SimulationBadge sx={{ mb: 0.5, height: 18, fontSize: 10 }} />}
                           <Typography sx={{ fontWeight: 800, color: utep.navy, fontSize: 14 }}>
                             {patient.lastName}, {patient.firstName}
                           </Typography>
                           <Typography variant="body2" color="text.secondary">
-                            {row.ownerName || patient.practiceLabel || "Unassigned"}
+                            {patient.mode === "simulation" ? (patient.viewerStation ? `Simulation · you are the ${patient.viewerStation}` : "Simulation") : (row.ownerName || patient.practiceLabel || "Unassigned")}
                           </Typography>
                         </Box>
                         <Box component="td">{diagnosis}</Box>
-                        <Box component="td">{patient.status.encounter}</Box>
+                        <Box component="td">{visitStatusLabel(patient)}</Box>
                         <Box component="td" align="right">
                           <Button
                             size="small"

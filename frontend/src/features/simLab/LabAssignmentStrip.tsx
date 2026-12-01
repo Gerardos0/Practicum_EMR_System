@@ -2,7 +2,8 @@ import { Box, Typography } from "@mui/material";
 import { useSession } from "../auth/useSession";
 import { useAsync } from "../../utils/useAsync";
 import { mySimLabAssignments, type SimLabAssignment } from "../../api/simLab";
-import { utep } from "../../theme/tokens";
+import { simulation, utep } from "../../theme/tokens";
+import { SimulationBadge } from "../../components/SimulationMode";
 
 function studentLine(row: SimLabAssignment) {
   const parts = [`Room ${row.room.number}`];
@@ -38,7 +39,7 @@ export default function LabAssignmentStrip() {
       sx={{
         mb: 2,
         border: `1px solid ${utep.line}`,
-        borderLeft: `3px solid ${utep.orange}`,
+        borderLeft: `4px solid ${simulation.red}`,
         borderRadius: 1.5,
         bgcolor: utep.paper,
         display: "flex",
@@ -48,8 +49,10 @@ export default function LabAssignmentStrip() {
         px: { xs: 1.5, md: 2 },
         py: 0.75,
         textAlign: "center",
+        gap: 1,
       }}
     >
+      <SimulationBadge label="Sim lab" />
       <Typography sx={{ color: utep.navy, fontSize: 13, fontWeight: 700, lineHeight: 1.4 }}>
         {text}
       </Typography>

@@ -4,7 +4,8 @@ import type { Patient } from "../../types";
 import { phaseChip } from "../patients/simulation";
 import { homePathFor } from "../../utils/permissions";
 import { useSession } from "../auth/useSession";
-import { utep } from "../../theme/tokens";
+import { simulation as sim, utep } from "../../theme/tokens";
+import { SimulationBadge } from "../../components/SimulationMode";
 
 export default function VisitHeader({ patient }: { patient: Patient }) {
   const navigate = useNavigate();
@@ -20,13 +21,11 @@ export default function VisitHeader({ patient }: { patient: Patient }) {
         px: { xs: 1.5, md: 2.5 }, py: 1.25,
         display: "flex", alignItems: "center", gap: 1.5, flexWrap: "wrap",
         bgcolor: utep.navy, color: "#fff",
-        borderBottom: `3px solid ${utep.orange}`,
+        borderBottom: `4px solid ${sim.red}`,
       }}
     >
       <Box sx={{ minWidth: 0, flex: 1 }}>
-        <Typography sx={{ fontSize: 12, fontWeight: 700, letterSpacing: 0.04, opacity: 0.85 }}>
-          Simulation visit
-        </Typography>
+        <SimulationBadge label="Simulation mode" sx={{ mb: 0.5 }} />
         <Typography component="h1" sx={{ fontSize: { xs: 18, md: 20 }, fontWeight: 800, lineHeight: 1.2 }}>
           {patient.lastName}, {patient.firstName}
           <Typography component="span" sx={{ ml: 1, fontSize: 14, fontWeight: 600, opacity: 0.85 }}>

@@ -4,6 +4,8 @@ import type { AuthoredCase, Patient, User } from "../../types";
 import { startSimulation } from "../../api/cases";
 import { listRoster } from "../../api/roster";
 import { useSession } from "../auth/useSession";
+import { SimulationBadge } from "../../components/SimulationMode";
+import { simulation } from "../../theme/tokens";
 import { useAsync } from "../../utils/useAsync";
 
 interface Props {
@@ -47,7 +49,10 @@ export default function StartSimulationDialog({ item, onClose, onStarted }: Prop
 
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm">
-      <DialogTitle>Start simulation</DialogTitle>
+      <DialogTitle sx={{ borderTop: `4px solid ${simulation.red}` }}>
+        Start simulation
+        <SimulationBadge label="Simulation mode" sx={{ ml: 1, verticalAlign: "middle" }} />
+      </DialogTitle>
       <DialogContent>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
           One shared chart for {item.lastName}, {item.firstName}. Pick the student who is the nurse —

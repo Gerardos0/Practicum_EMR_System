@@ -23,7 +23,7 @@ export default function VisitRecord({ patient: p, onChange }: { patient: Patient
   const canMove = can(activeRole, "patient:update_status") || can(activeRole, "case:author");
   const editMedical = canEditSection(activeRole, p, "medical_history", user.id);
   const editSurgical = canEditSection(activeRole, p, "surgical_history", user.id);
-  const finished = p.status.encounter === "Checked out" || p.status.encounter === "Closed";
+  const finished = p.mode === "simulation" && (p.status.encounter === "Checked out" || p.status.encounter === "Closed");
   const current = p.visits?.find((visit) => visit.current);
   const location = placeLabel(p);
 

@@ -15,6 +15,8 @@ interface Props {
   onAssign: () => void;
   onReset: (row: PatientRow) => void;
   onUnassign: (row: PatientRow) => void;
+  /** Show the sim waiting / checked in / room tabs. Off when the course has no simulation patients. */
+  hasSimulation?: boolean;
 }
 
 type BoardList = "mine" | "checked" | "room" | "waiting";
@@ -25,7 +27,7 @@ function parseList(value: string | null): BoardList | undefined {
   return LISTS.find((id) => id === value);
 }
 
-export default function StatusBoard({ rows, query, onAssign, onReset, onUnassign }: Props) {
+export default function StatusBoard({ rows, query, onAssign, onReset, onUnassign, hasSimulation }: Props) {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const { user, activeRole } = useSession();
@@ -41,7 +43,7 @@ export default function StatusBoard({ rows, query, onAssign, onReset, onUnassign
     .filter((row) => (isStudent ? isAssignedTo(row.patient, user.id) : Boolean(row.patient.ownerId)))
     .sort(byPatientName);
 
-  const lists: { id: BoardList; label: string; rows: PatientRow[]; emptyTitle: string; emptyBody: string }[] = [
+  const allLists: { id: BoardList; label: string; rows: PatientRow[]; emptyTitle: string; emptyBody: string }[] = [
     {
       id: "mine",
       label: isStudent ? "My list" : "Assigned",
@@ -51,26 +53,29 @@ export default function StatusBoard({ rows, query, onAssign, onReset, onUnassign
     },
     {
       id: "waiting",
-      label: "Waiting room",
+      label: "Sim waiting room",
       rows: waiting,
-      emptyTitle: "The waiting room is empty",
-      emptyBody: "Patients show up here until they are checked in.",
+      emptyTitle: "The simulation waiting room is empty",
+      emptyBody: "Simulation patients show up here until they are checked in. Class assignments are on the first tab.",
     },
     {
       id: "checked",
-      label: "Checked in",
+      label: "Sim checked in",
       rows: checkedIn,
-      emptyTitle: "No one is checked in",
-      emptyBody: "Checking a patient in moves them here. Rooming them moves them to In a room.",
+      emptyTitle: "No simulation patient is checked in",
+      emptyBody: "Checking a simulation patient in moves them here. Rooming them moves them to Sim in a room.",
     },
     {
       id: "room",
-      label: "In a room",
+      label: "Sim in a room",
       rows: inRoom,
-      emptyTitle: "No one is in a room",
-      emptyBody: "Roomed and in-progress visits show up here.",
+      emptyTitle: "No simulation patient is in a room",
+      emptyBody: "Roomed and in-progress simulation visits show up here.",
     },
   ];
+  // Check-in, waiting room and rooming belong to simulation only. Class work never shows them.
+  const showClinic = hasSimulation ?? rows.some((row) => row.patient.mode === "simulation");
+  const lists = showClinic ? allLists : allLists.filter((list) => list.id === "mine");
   const current = lists.find((list) => list.id === active) ?? lists[0];
 
   const select = (id: BoardList) => {
@@ -85,7 +90,7 @@ export default function StatusBoard({ rows, query, onAssign, onReset, onUnassign
         ariaLabel="Clinic lists"
         idPrefix="tracker-tab"
         panelId="tracker-panel"
-        value={active}
+        value={current.id}
         onChange={(id) => select(id as BoardList)}
         tabs={lists.map((list) => ({ id: list.id, label: list.label, count: list.rows.length }))}
         action={canAssign ? (
