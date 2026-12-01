@@ -1832,7 +1832,10 @@ SIM_DEMO = (
     ("SIM-1003", "CASE-10002", "luis.ortega@miners.utep.edu", "Scheduled", None),
     # Clarissa's brand-new simulation (nurse station): scheduled, nothing started yet.
     ("SIM-1004", "CASE-10001", "clarissa.dominguez@miners.utep.edu", "Scheduled", None),
+    # A finished visit waiting for the instructor: vitals in, visit note signed and submitted.
+    ("SIM-1005", "CASE-10003", "ana.rios@miners.utep.edu", "In progress", "Exam 1"),
 )
+SIM_FOR_REVIEW = "SIM-1005"
 PRE_VISIT = {"Scheduled", "Checked in", "Roomed", "Waiting"}
 
 
@@ -1863,6 +1866,51 @@ async def _simulations(db, instructor: User) -> None:
             clone.encounter_status = status
             clone.room = room
         await db.flush()
+    await _sim_note_for_review(db, instructor)
+
+
+async def _sim_note_for_review(db, instructor: User) -> None:
+    """Give the instructor's Simulation page one submitted visit note to review."""
+    chart = await db.scalar(select(Patient).where(Patient.mrn == SIM_FOR_REVIEW, Patient.mode == "simulation"))
+    nurse = await _user_by_email(db, "ana.rios@miners.utep.edu")
+    pharmacy = await db.scalar(select(Discipline).where(Discipline.code == "pharmacy"))
+    if chart is None or nurse is None or pharmacy is None:
+        return
+    if await db.scalar(select(ClinicalNote.id).where(ClinicalNote.patient_id == chart.id)) is not None:
+        return
+    from app.models.clinical import current_encounter
+
+    await db.refresh(chart, attribute_names=["encounters", "vitals"])
+    visit = current_encounter(chart)
+    chart.vitals.append(Vital(label="BP", value="104/66 mmHg"))
+    chart.simulation_phase = "ready"
+    signed = datetime.now(timezone.utc)
+    db.add(ClinicalNote(
+        patient_id=chart.id,
+        encounter_id=visit.id if visit else None,
+        template_id="pharmacy_mtm",
+        author_id=nurse.id,
+        discipline_id=pharmacy.id,
+        mode="simulation",
+        kind="visit",
+        status="pending_review",
+        version=3,
+        routed_to_id=instructor.id,
+        signed_at=signed,
+        body_locked=True,
+        content={
+            "reason": "Shaky and sweaty before lunch for the past week.",
+            "med_experience": "Glipizide was raised to 10 mg twice daily two weeks ago. Skips breakfast most days.",
+            "objective": "BP 104/66 mmHg. Home glucose 52 to 61 mg/dL before lunch. Stage 3a CKD.",
+            "dtp": "Safety: hypoglycemia from a sulfonylurea dose increase with skipped meals and reduced kidney function.",
+            "recommendations": "1. Reduce glipizide to 5 mg twice daily.\n2. Eat breakfast on days she takes the morning dose.",
+            "monitoring": "Glucose log before meals for 1 week. Call for any reading under 70 mg/dL.",
+            "education": "Taught the rule of 15 for treating a low reading.",
+            "followup": "Pharmacy clinic in 1 week with the glucose log.",
+        },
+        diagnoses=[{"code": "E11.649", "label": "Type 2 diabetes mellitus with hypoglycemia without coma"}],
+    ))
+    await db.flush()
 
 
 # Clarissa Dominguez (student, PHAR 5320): two finished, graded assignments.

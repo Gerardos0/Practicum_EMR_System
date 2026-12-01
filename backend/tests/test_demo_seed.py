@@ -2,7 +2,7 @@
 import pytest
 from sqlalchemy import func, select
 
-from app.models.clinical import Patient, SimLabRoom, SimulationAssignment
+from app.models.clinical import ClinicalNote, Patient, SimLabRoom, SimulationAssignment
 from app.models.user import Permission, User
 
 PRE_VISIT = {"Scheduled", "Checked in", "Roomed", "Waiting"}
@@ -27,11 +27,20 @@ async def test_seed_has_simulation_patients_in_each_clinic_stage(db_session):
     assert by_mrn["SIM-1002"].encounter_status == "Roomed"
     assert by_mrn["SIM-1003"].encounter_status == "Scheduled"
     for row in by_mrn.values():
-        assert row.simulation_phase == "waiting_vitals"
+        # SIM-1005 is the finished visit waiting for instructor review.
+        assert row.simulation_phase == ("ready" if row.mrn == "SIM-1005" else "waiting_vitals")
         station = await db_session.scalar(
             select(SimulationAssignment.station).where(SimulationAssignment.patient_id == row.id)
         )
         assert station == "nurse"
+
+
+@pytest.mark.asyncio
+async def test_seed_has_a_simulation_note_waiting_for_review(db_session):
+    chart = await db_session.scalar(select(Patient).where(Patient.mrn == "SIM-1005"))
+    assert chart is not None and chart.mode == "simulation"
+    notes = (await db_session.scalars(select(ClinicalNote).where(ClinicalNote.patient_id == chart.id))).all()
+    assert [(n.status, n.kind, n.mode) for n in notes] == [("pending_review", "visit", "simulation")]
 
 
 @pytest.mark.asyncio
