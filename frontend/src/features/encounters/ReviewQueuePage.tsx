@@ -144,7 +144,7 @@ export default function ReviewQueuePage({ scope = "class" }: Props) {
                     secondary={note.signedAt ? formatDateTime(note.signedAt) : "Not signed"}
                     onOpen={open}
                     simulation={note.mode === "simulation" || patient.mode === "simulation"}
-                    ariaLabel={`Review ${note.authorName}'s note on ${patient.lastName}, ${patient.firstName}`}
+                    ariaLabel={`Review note by ${note.authorName} on ${patient.lastName}, ${patient.firstName}`}
                     note={<NoteStatusChip status={note.status} />}
                     actions={(
                       <Button

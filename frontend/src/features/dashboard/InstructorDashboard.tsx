@@ -104,7 +104,7 @@ export default function InstructorDashboard() {
                   primary="Waiting for review"
                   secondary={since(q.note.updatedAt, now)}
                   onOpen={() => navigate(`/review/${q.note.id}`)}
-                  ariaLabel={`Review ${q.note.authorName}'s note on ${patientName(q.patient)}`}
+                  ariaLabel={`Review note by ${q.note.authorName} on ${patientName(q.patient)}`}
                   actions={(
                     <Button size="small" variant="contained" color="secondary" onClick={() => navigate(`/review/${q.note.id}`)}>
                       Review
