@@ -116,10 +116,23 @@ export interface GradeCriterion {
   feedback?: string;
 }
 
+/** Where an assignment stands, from the student's side. */
+export type GradeStatus = "not_started" | "draft" | "signed" | "pending_review" | "returned" | "cosigned";
+
+/** One gradebook row: an assigned chart or simulation and the student's latest note on it. */
 export interface MyGrade {
-  note: ClinicalNote;
+  /** The latest note. Missing when the student has not started the assignment. */
+  note?: ClinicalNote | null;
+  patientId: string;
   patientName: string;
   patientMrn: string;
+  mode: "assessment" | "simulation";
+  status: GradeStatus;
+  visitType?: string | null;
+  reason?: string | null;
+  assignedAt?: string | null;
+  /** Points on the rubric for this assignment. Known before grading. */
+  pointsPossible?: number | null;
   /** True once the instructor co-signs. Scores are only sent after release. */
   released: boolean;
   total?: number | null;
@@ -128,6 +141,15 @@ export interface MyGrade {
   criteria: GradeCriterion[];
 }
 
-export function listMyGrades(role: Role, courseId: string): Promise<MyGrade[]> {
-  return request<MyGrade[]>("/my-grades", { query: { role, course_id: courseId } });
+export async function listMyGrades(role: Role, courseId: string): Promise<MyGrade[]> {
+  const rows = await request<MyGrade[]>("/my-grades", { query: { role, course_id: courseId } });
+  // An API from before the gradebook sends only note rows. Fill the newer fields from the note,
+  // so this page works whichever side deploys first.
+  return rows.map((row) => ({
+    ...row,
+    patientId: row.patientId || row.note?.patientId || "",
+    status: row.status ?? row.note?.status ?? "not_started",
+    mode: row.mode ?? (row.note?.mode === "simulation" ? "simulation" : "assessment"),
+    criteria: row.criteria ?? [],
+  }));
 }

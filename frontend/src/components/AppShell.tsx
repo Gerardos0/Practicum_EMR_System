@@ -1,15 +1,35 @@
-import { useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { Box } from "@mui/material";
 import { Outlet, useLocation } from "react-router-dom";
 import { utep } from "../theme/tokens";
 import AppHeader from "./AppHeader";
 import SideNav from "./SideNav";
 import { PageHeadingProvider } from "./PageHeading";
+import RouteFallback from "./RouteFallback";
+import { preloadRoutes } from "./preloadRoutes";
+import { prefetch } from "../api/client";
+import { useAuth } from "../features/auth/useSession";
 
 export default function AppShell() {
   const [navOpen, setNavOpen] = useState(false);
   const location = useLocation();
   const visitMode = location.pathname.startsWith("/simulations");
+  const { session } = useAuth();
+  const role = session?.activeRole;
+  const courseId = session?.courseId;
+
+  useEffect(() => {
+    if (role) preloadRoutes(role);
+  }, [role]);
+
+  // Warm the lists the sidebar pages open with, so the first click shows data at once.
+  useEffect(() => {
+    if (!courseId || !role) return;
+    if (role === "student" || role === "instructor" || role === "course_coordinator") {
+      prefetch("/patients", { course_id: courseId, role });
+    }
+    if (role === "student") prefetch("/my-grades", { role, course_id: courseId });
+  }, [role, courseId]);
 
   return (
     <PageHeadingProvider>
@@ -38,7 +58,9 @@ export default function AppShell() {
               outline: "none",
             }}
           >
-            <Outlet />
+            <Suspense fallback={<RouteFallback />}>
+              <Outlet />
+            </Suspense>
           </Box>
         </Box>
       </Box>

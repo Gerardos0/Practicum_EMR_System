@@ -79,7 +79,7 @@ async def test_my_grades_releases_scores_only_after_cosign(client):
 
     other, _ = await login(client, "ana.rios@miners.utep.edu")
     theirs = await client.get("/api/v1/my-grades", headers=other, params={"course_id": course, "role": "student"})
-    assert all(item["note"]["id"] != note_id for item in theirs.json())
+    assert all((item.get("note") or {}).get("id") != note_id for item in theirs.json())
 
 
 
@@ -90,3 +90,36 @@ async def test_my_grades_requires_course_membership(client):
     other_course = await course_id(client, instructor, "PHYT 6310")
     denied = await client.get("/api/v1/my-grades", headers=student, params={"course_id": other_course, "role": "student"})
     assert denied.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_my_grades_lists_assignments_before_they_are_started(client):
+    """The gradebook shows every assigned chart, even with no note yet, and never practice charts."""
+    instructor, _ = await login(client, "gerardo.sillas@utep.edu")
+    student, me = await login(client, "daniel.reyes@miners.utep.edu")
+    course = await course_id(client, instructor, "PHAR 5320")
+    master = await _create(client, instructor, course, lastName="UnstartedCase")
+    uploaded = await client.post(
+        f"/api/v1/cases/{master['id']}/rubric",
+        headers=instructor,
+        params={"role": "instructor"},
+        files={"file": ("rubric.docx", _docx("Assessment (5 points)"), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+    )
+    assert uploaded.status_code == 200, uploaded.text
+    chart = await _assign(client, instructor, course, master["id"], me["user"]["id"])
+
+    response = await client.get("/api/v1/my-grades", headers=student, params={"course_id": course, "role": "student"})
+    assert response.status_code == 200, response.text
+    rows = response.json()
+    row = next(item for item in rows if item["patientId"] == chart["id"])
+    assert row["status"] == "not_started"
+    assert row.get("note") is None
+    assert row["released"] is False
+    assert row["mode"] == "assessment"
+    assert row["pointsPossible"] == 5
+    assert "total" not in row
+
+    patients = await client.get("/api/v1/patients", headers=student, params={"course_id": course, "role": "student"})
+    practice_ids = {item["patient"]["id"] for item in patients.json() if item["patient"]["mode"] == "practice"}
+    assert practice_ids, "the demo course has practice charts"
+    assert not practice_ids & {item["patientId"] for item in rows}
