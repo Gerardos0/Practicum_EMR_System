@@ -71,20 +71,6 @@ export default function SimulationVisitPage() {
     }
   }, [p, navigate]);
 
-  // Only jump forward for note/submit states — never because vitals unlocked.
-  useEffect(() => {
-    if (!progress) return;
-    if (progress.closed || progress.waitingOnInstructor) {
-      // Syncs the local stage to server state once the visit closes; it settles after one render.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setPanelStage("submit");
-      return;
-    }
-    if (progress.current === "document" || progress.current === "submit") {
-      setPanelStage((prev) => (prev === "vitals" || prev === "chart" ? prev : progress.current));
-    }
-  }, [progress]);
-
   if (patient.error) return <PageError error={patient.error} />;
   if (!p || !progress) return <LinearProgress aria-label="Loading simulation visit" />;
 
