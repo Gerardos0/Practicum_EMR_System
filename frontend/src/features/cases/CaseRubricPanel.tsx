@@ -16,7 +16,7 @@ export default function CaseRubricPanel({ role, caseId, initial }: { role: Role;
     <>
       <Typography component="h2" variant="h6">Case rubric</Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-        Students can read this rubric; their scores stay hidden. If you leave it blank, the course rubric is used. After an upload, check the criteria and fix anything the file didn't convert cleanly.
+        Students can read this rubric, and see their scores once you co-sign. If you leave it blank, the course rubric is used. After an upload, check the criteria and fix anything the file didn't convert cleanly.
       </Typography>
       <input
         ref={fileInput}

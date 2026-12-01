@@ -1,15 +1,19 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button, Stack, TextField, Typography } from "@mui/material";
 import type { ClinicalNote, GradingGuide, Role } from "../../../types";
 import { saveScores } from "../../../api/notes";
 
+export type ScoreDraft = Parameters<typeof saveScores>[2];
+
 export default function ScoreForm({
-  role, note, guide, onSaved,
+  role, note, guide, onSaved, onDraftChange,
 }: {
   role: Role;
   note: ClinicalNote;
   guide?: GradingGuide | null;
   onSaved: (note: ClinicalNote) => void;
+  /** Unsaved scores, so co-sign can save them first. Null when nothing has changed. */
+  onDraftChange?: (draft: ScoreDraft | null) => void;
 }) {
   const criteria = guide?.criteria ?? [];
   const saved = note.rubricScores;
@@ -20,6 +24,20 @@ export default function ScoreForm({
   const [overall, setOverall] = useState(saved?.overall_feedback ?? "");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const payload = (): ScoreDraft => ({
+    overallFeedback: overall,
+    criteria: rows.map((row) => ({
+      id: row.id,
+      score: row.score === "" ? null : Number(row.score),
+      feedback: row.feedback,
+      maxPoints: row.max,
+    })),
+  });
+  useEffect(() => {
+    onDraftChange?.(dirty ? payload() : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dirty, rows, overall]);
 
   if (criteria.length === 0) {
     return (
@@ -33,15 +51,8 @@ export default function ScoreForm({
     setBusy(true);
     setError("");
     try {
-      const updated = await saveScores(role, note.id, {
-        overallFeedback: overall,
-        criteria: rows.map((row) => ({
-          id: row.id,
-          score: row.score === "" ? null : Number(row.score),
-          feedback: row.feedback,
-          maxPoints: row.max,
-        })),
-      });
+      const updated = await saveScores(role, note.id, payload());
+      setDirty(false);
       onSaved(updated);
     } catch (e) {
       setError((e as Error).message);
@@ -60,18 +71,18 @@ export default function ScoreForm({
           </Typography>
           <TextField
             size="small" type="number" label="Score" value={row.score}
-            onChange={(event) => setRows((current) => current.map((item, i) => i === index ? { ...item, score: event.target.value } : item))}
+            onChange={(event) => { setDirty(true); setRows((current) => current.map((item, i) => i === index ? { ...item, score: event.target.value } : item)); }}
           />
           <TextField
             size="small" label="Feedback" value={row.feedback} multiline minRows={2}
-            onChange={(event) => setRows((current) => current.map((item, i) => i === index ? { ...item, feedback: event.target.value } : item))}
+            onChange={(event) => { setDirty(true); setRows((current) => current.map((item, i) => i === index ? { ...item, feedback: event.target.value } : item)); }}
           />
         </Stack>
       ))}
-      <TextField label="Overall feedback" value={overall} multiline minRows={3} onChange={(event) => setOverall(event.target.value)} />
+      <TextField label="Overall feedback" value={overall} multiline minRows={3} onChange={(event) => { setDirty(true); setOverall(event.target.value); }} />
       {error && <Typography variant="body2" color="error">{error}</Typography>}
       <Button variant="outlined" disabled={busy} onClick={save}>{busy ? "Saving scores..." : "Save scores"}</Button>
-      <Typography variant="caption" color="text.secondary">Students do not see this rubric or these scores.</Typography>
+      <Typography variant="caption" color="text.secondary">Students see these scores and comments on My grades once you co-sign. Co-sign also saves any scores you typed here.</Typography>
     </Stack>
   );
 }

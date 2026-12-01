@@ -42,7 +42,8 @@ export default function InstructorDashboard() {
   const returned = items.filter((q) => q.note.status === "returned");
   const stale = pending.filter((q) => now - new Date(q.note.updatedAt).getTime() >= DAY_MS);
   const flagged = rows.filter((r) => r.patient.labs.some((l) => l.flag));
-  const recent = (audit.data ?? []).slice(0, 8);
+  // Events whose chart or note was since removed have no readable name; the full log still lists them.
+  const recent = (audit.data ?? []).filter((event) => event.record || !/^(note|patient)\//.test(event.entity)).slice(0, 8);
   const flaggedRows = flagged.slice(0, 8);
   const riskStudents = risk.data?.students.slice(0, 12) ?? [];
 
@@ -97,13 +98,13 @@ export default function InstructorDashboard() {
               {pending.slice(0, 8).map((q) => (
                 <CensusRow
                   key={q.note.id}
-                  initials={nameInitials(q.note.authorName)}
-                  title={q.note.authorName}
-                  meta={patientName(q.patient)}
+                  initials={nameInitials(`${q.patient.firstName} ${q.patient.lastName}`)}
+                  title={patientName(q.patient)}
+                  meta={`Student: ${q.note.authorName}`}
                   primary="Waiting for review"
                   secondary={since(q.note.updatedAt, now)}
                   onOpen={() => navigate(`/review/${q.note.id}`)}
-                  ariaLabel={`Review note by ${q.note.authorName}`}
+                  ariaLabel={`Review note by ${q.note.authorName} on ${patientName(q.patient)}`}
                   actions={(
                     <Button size="small" variant="contained" color="secondary" onClick={() => navigate(`/review/${q.note.id}`)}>
                       Review
@@ -126,7 +127,7 @@ export default function InstructorDashboard() {
                   initials={nameInitials(event.actorName)}
                   title={event.actorName}
                   meta={actionLabel(event.action, event.detail)}
-                  primary={event.entity}
+                  primary={event.record ?? event.entity}
                   secondary={`${formatRelativeShort(event.timestamp)}${event.result === "denied" ? " · denied" : ""}`}
                   ariaLabel={`${event.actorName} ${actionLabel(event.action)}`}
                 />

@@ -107,7 +107,7 @@ export interface QueueItem {
 
 export type ReviewScope = "mine" | "all";
 
-export async function listReviewQueue(courseId: string, role: Role, scope: ReviewScope = "mine"): Promise<QueueItem[]> {
+export async function listReviewQueue(courseId: string, role: Role, scope: ReviewScope = "all"): Promise<QueueItem[]> {
   return request<QueueItem[]>("/review-queue", { query: { course_id: courseId, role, scope } });
 }
 

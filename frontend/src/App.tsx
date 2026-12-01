@@ -86,24 +86,24 @@ export default function App() {
                   <Route path="/admin/activity" element={<AuditLogPage />} />
                 </Route>
 
-                <Route element={<RequireAuth roles={["student", "instructor", "admin"]} courseOptionalFor={["admin"]} />}>
+                <Route element={<RequireAuth roles={["student", "instructor", "course_coordinator", "admin"]} courseOptionalFor={["admin"]} />}>
                   <Route path="/patients/:patientId" element={<PatientChartPage />} />
                   <Route path="/simulations/:patientId" element={<SimulationVisitPage />} />
                   <Route path="/patients/:patientId/visit" element={<VisitWorkspacePage />} />
                 </Route>
-                <Route element={<RequireAuth roles={["instructor", "admin"]} courseOptionalFor={["admin"]} />}>
+                <Route element={<RequireAuth roles={["instructor", "course_coordinator", "admin"]} courseOptionalFor={["admin"]} />}>
                   <Route path="/review/:noteId" element={<NoteReviewPage />} />
                 </Route>
 
                 <Route element={<RequireAuth />}>
-                  <Route element={<RequireAuth roles={["student", "instructor"]} />}>
+                  <Route element={<RequireAuth roles={["student", "instructor", "course_coordinator"]} />}>
                     <Route path="/dashboard" element={<DashboardPage />} />
                   </Route>
-                  <Route element={<RequireAuth roles={["student", "instructor"]} />}>
+                  <Route element={<RequireAuth roles={["student", "instructor", "course_coordinator"]} />}>
                     <Route path="/patients" element={<PatientListPage />} />
                     <Route path="/simulation" element={<SimulationPage />} />
                   </Route>
-                  <Route element={<RequireAuth roles={["student", "instructor"]} />}>
+                  <Route element={<RequireAuth roles={["student", "instructor", "course_coordinator"]} />}>
                     <Route path="/referrals" element={<ReferralQueuePage />} />
                   </Route>
 
@@ -115,20 +115,20 @@ export default function App() {
                     <Route path="/grades/:patientId" element={<GradeDetailPage />} />
                   </Route>
 
-                  <Route element={<RequireAuth roles={["instructor"]} />}>
+                  <Route element={<RequireAuth roles={["instructor", "course_coordinator"]} />}>
                     <Route path="/review" element={<ReviewQueuePage />} />
                   </Route>
 
-                  <Route element={<RequireAuth roles={["instructor"]} />}>
+                  <Route element={<RequireAuth roles={["instructor", "course_coordinator"]} />}>
                     <Route path="/teaching" element={<TeachingPage />} />
                     <Route path="/audit" element={<AuditLogPage />} />
                   </Route>
 
-                  <Route element={<RequireAuth roles={["admin"]} needsCourse={false} />}>
+                  <Route element={<RequireAuth roles={["admin", "course_coordinator"]} needsCourse={false} />}>
                     <Route path="/admin/roster" element={<RosterImportPage />} />
                   </Route>
 
-                  <Route element={<RequireAuth roles={["instructor"]} />}>
+                  <Route element={<RequireAuth roles={["instructor", "course_coordinator"]} />}>
                     <Route path="/cases" element={<CaseListPage />} />
                     <Route path="/cases/new" element={<CaseEditorPage />} />
                     <Route path="/cases/:caseId" element={<CaseEditorPage />} />

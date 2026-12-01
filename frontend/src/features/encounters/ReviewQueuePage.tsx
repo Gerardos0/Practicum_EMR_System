@@ -55,7 +55,7 @@ export default function ReviewQueuePage({ scope = "class" }: Props) {
   const filter = tabFromSearch(params.get("status"));
   // Whose notes: routed to me, or every assessment note in the course (Phase 1). Separate from the
   // class/simulation split, which decides which page the note belongs on.
-  const routing: ReviewScope = params.get("scope") === "all" ? "all" : "mine";
+  const routing: ReviewScope = params.get("scope") === "mine" ? "mine" : "all";
   const queue = useAsync(() => listReviewQueue(courseId, activeRole, routing), [courseId, activeRole, routing]);
 
   useEffect(() => {
@@ -81,7 +81,7 @@ export default function ReviewQueuePage({ scope = "class" }: Props) {
             : routing === "mine"
               ? "Assessment notes routed to you. Simulation notes are on the Simulation page."
               : "Every assessment note in this course, whichever instructor it was routed to."}
-          {" "}Scores you save stay on the note. Students do not see them.
+          {" "}Students see their scores and your comments on My grades once you co-sign.
         </Typography>
         {scope !== "simulation" && (
           <ToggleButtonGroup
@@ -93,13 +93,13 @@ export default function ReviewQueuePage({ scope = "class" }: Props) {
             onChange={(_, value: ReviewScope | null) => {
               if (!value) return;
               const next = new URLSearchParams(params);
-              if (value === "all") next.set("scope", "all");
+              if (value === "mine") next.set("scope", "mine");
               else next.delete("scope");
               setParams(next, { replace: true });
             }}
           >
-            <ToggleButton value="mine">Routed to me</ToggleButton>
             <ToggleButton value="all">All course notes</ToggleButton>
+            <ToggleButton value="mine">Routed to me</ToggleButton>
           </ToggleButtonGroup>
         )}
       </Box>
@@ -137,14 +137,14 @@ export default function ReviewQueuePage({ scope = "class" }: Props) {
                 return (
                   <CensusRow
                     key={note.id}
-                    initials={nameInitials(note.authorName)}
-                    title={note.authorName}
-                    meta={`${patient.lastName}, ${patient.firstName}`}
+                    initials={nameInitials(`${patient.firstName} ${patient.lastName}`)}
+                    title={`${patient.lastName}, ${patient.firstName}`}
+                    meta={`Student: ${note.authorName}`}
                     primary={templateName(note.templateId)}
                     secondary={note.signedAt ? formatDateTime(note.signedAt) : "Not signed"}
                     onOpen={open}
                     simulation={note.mode === "simulation" || patient.mode === "simulation"}
-                    ariaLabel={`Review note by ${note.authorName}`}
+                    ariaLabel={`Review note by ${note.authorName} on ${patient.lastName}, ${patient.firstName}`}
                     note={<NoteStatusChip status={note.status} />}
                     actions={(
                       <Button

@@ -34,7 +34,8 @@ export default function PharmacyWorklist({ rows, query, onAssign, onReset, onUna
   const showAssign = canAssign && scope === "class";
   const lists = boardLists(rows, scope, isStudent, user.id);
   const current = pickList(lists, params.get("list"));
-  const selected = current.rows.find((row) => row.patient.id === picked) ?? current.rows[0];
+  // Rows start closed; click a row to see its medications and actions.
+  const selected = current.rows.find((row) => row.patient.id === picked);
 
   const select = (id: string) => {
     const next = new URLSearchParams(params);
@@ -106,7 +107,7 @@ export default function PharmacyWorklist({ rows, query, onAssign, onReset, onUna
                     <Fragment key={patient.id}>
                       <Box
                         component="tr"
-                        onClick={() => setPicked(patient.id)}
+                        onClick={() => setPicked(open ? null : patient.id)}
                         sx={{
                           bgcolor: patient.mode === "simulation" ? simulation.soft : open ? utep.orangeSoft : "#fff",
                           cursor: "pointer",
@@ -120,7 +121,7 @@ export default function PharmacyWorklist({ rows, query, onAssign, onReset, onUna
                             {patient.lastName}, {patient.firstName}
                           </Typography>
                           <Typography variant="body2" color="text.secondary">
-                            {patient.mode === "simulation" ? (patient.viewerStation ? `Simulation · you are the ${patient.viewerStation}` : "Simulation") : (row.ownerName || patient.practiceLabel || "Unassigned")}
+                            {patient.mode === "simulation" ? (patient.viewerStation ? `Simulation · you are the ${patient.viewerStation}` : "Simulation") : (row.ownerName ? `Student: ${row.ownerName}` : patient.practiceLabel || "Unassigned")}
                           </Typography>
                         </Box>
                         <Box component="td">{diagnosis}</Box>
@@ -183,7 +184,7 @@ export default function PharmacyWorklist({ rows, query, onAssign, onReset, onUna
                               {patient.mode === "practice" && canReset && (
                                 <Button size="small" onClick={() => onReset(row)}>Reset</Button>
                               )}
-                              {patient.mode === "assessment" && canAssign && patient.ownerId && (
+                              {patient.mode === "assessment" && canAssign && patient.ownerId && row.latestNote?.status !== "cosigned" && (
                                 <Button size="small" onClick={() => onUnassign(row)}>Remove</Button>
                               )}
                               {patient.mode === "simulation" && canAssign && (

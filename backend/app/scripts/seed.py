@@ -1946,6 +1946,14 @@ RETIRED_FILLER = (
 )
 
 
+# Extra assigned copies that repeated a patient already on the instructor's lists (Ana's
+# Maya Chen copy sat next to the Maya Chen case and the Maya Chen simulation). Hidden, not removed.
+RETIRED_ASSIGNED = ("TR-CASE-MAYA-AR",)
+# PHAR 5101 has no cases yet, so Joe's seat there only showed empty pages in the demo. The
+# seat is marked inactive (not deleted); clear deactivated_at to bring it back.
+DEMO_INACTIVE_SEATS = (("joe.mota@utep.edu", "PHAR 5101"),)
+
+
 # Databases seeded before the demo cleanup still carry placeholder names. Startup renames
 # them in place so the live site matches a fresh seed without a reset.
 LEGACY_STUDENTS = {
@@ -2006,6 +2014,7 @@ async def _retire_clutter(db) -> None:
     for mrns, modes in (
         (RETIRED_PRACTICE, ("practice",)),
         (RETIRED_FILLER, ("assessment",)),
+        (RETIRED_ASSIGNED, ("assessment",)),
         (LEGACY_RETIRED, ("practice", "assessment")),
     ):
         rows = (await db.scalars(
@@ -2013,6 +2022,16 @@ async def _retire_clutter(db) -> None:
         )).all()
         for row in rows:
             row.deleted_at = when
+    for email, code in DEMO_INACTIVE_SEATS:
+        seats = (await db.scalars(
+            select(CourseMembership)
+            .join(User, User.id == CourseMembership.user_id)
+            .join(Course, Course.id == CourseMembership.course_id)
+            .join(Role, Role.id == CourseMembership.role_id)
+            .where(User.email == email, Course.code == code, Role.code == "instructor", CourseMembership.deactivated_at.is_(None))
+        )).all()
+        for seat in seats:
+            seat.deactivated_at = when
     await db.flush()
 
 
