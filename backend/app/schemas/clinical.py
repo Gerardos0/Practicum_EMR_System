@@ -10,7 +10,8 @@ DisciplineCode = Literal[
     "pharmacy", "physical_therapy", "occupational_therapy", "speech_language_pathology", "nursing"
 ]
 NoteTemplate = Literal[
-    "pharmacy_soap", "sbar", "phone_note", "telehealth_visit", "pharmacy_mtm", "pt_daily_soap", "general_soap"
+    "pharmacy_soap", "sbar", "phone_note", "telehealth_visit", "pharmacy_mtm", "pt_daily_soap",
+    "ot_daily_soap", "slp_treatment_note", "general_soap"
 ]
 RoleCode = Literal["student", "instructor", "course_coordinator", "admin", "front_desk", "patient"]
 CourseStatus = Literal["planned", "active", "ended", "archived"]
@@ -20,6 +21,8 @@ class RoleAssignmentOut(APIModel):
     role: str
     discipline: str | None = None
     course_ids: list[str]
+    # What this role may do, from services.access.ROLE_PERMISSIONS: the one source the UI also reads (B-19).
+    permissions: list[str] = []
 
 
 class PublicUser(APIModel):
@@ -41,7 +44,7 @@ class CourseOut(APIModel):
     code: str
     title: str
     term: str
-    track: Literal["pharmacy", "nursing"] | None = None
+    track: Literal["pharmacy", "nursing", "physical_therapy"] | None = None
     status: CourseStatus
     inactivity_days: int = 7
     instructor_ids: list[str]
@@ -106,6 +109,48 @@ class MedicationOut(APIModel):
     generic_name: str | None = None
     brand_names: list[str] = Field(default_factory=list)
     flags: list[dict] = Field(default_factory=list)
+    reconcile_status: str | None = None
+    reconcile_note: str | None = None
+    reconciled_at: datetime | None = None
+    reconciled_by_name: str | None = None
+
+
+class MedicationReconcileWrite(APIModel):
+    status: Literal["taking_as_prescribed", "taking_differently", "not_taking", "stopped"]
+    note: str | None = Field(default=None, max_length=1000)
+
+
+class TherapyRecordOut(APIModel):
+    id: str | None = None
+    encounter_id: str | None = None
+    kind: str
+    category: str | None = None
+    label: str
+    side: str | None = None
+    value: str | None = None
+    unit: str | None = None
+    details: dict = Field(default_factory=dict)
+    notes: str | None = None
+    recorded_at: datetime | None = None
+    recorded_by_name: str | None = None
+    status: str = "recorded"
+
+
+class TherapyRecordWrite(APIModel):
+    kind: Literal["measure", "goal", "treatment", "plan"]
+    category: str | None = Field(default=None, max_length=40)
+    label: str = Field(default="", max_length=200)
+    side: Literal["left", "right", "bilateral"] | None = None
+    value: str | None = Field(default=None, max_length=120)
+    unit: str | None = Field(default=None, max_length=40)
+    details: dict = Field(default_factory=dict)
+    notes: str | None = Field(default=None, max_length=4000)
+
+
+class TherapyGoalUpdate(APIModel):
+    label: str | None = Field(default=None, max_length=200)
+    details: dict = Field(default_factory=dict)
+    notes: str | None = Field(default=None, max_length=4000)
 
 
 class ProblemOut(APIModel):
@@ -123,6 +168,7 @@ class LabOut(APIModel):
     reference_range: str
     flag: str | None = None
     collected_at: date
+    order_id: str | None = None
 
 
 class VitalOut(APIModel):
@@ -132,6 +178,23 @@ class VitalOut(APIModel):
     recorded_at: datetime | None = None
     recorded_by_name: str | None = None
     status: str = "recorded"
+
+
+class ImmunizationOut(APIModel):
+    id: str | None = None
+    vaccine: str
+    administered_on: date | None = None
+    dose: str | None = None
+    notes: str | None = None
+    recorded_by_name: str | None = None
+    status: str = "recorded"
+
+
+class ImmunizationWrite(APIModel):
+    vaccine: str = Field(min_length=1, max_length=120)
+    administered_on: date | None = None
+    dose: str | None = Field(default=None, max_length=60)
+    notes: str | None = Field(default=None, max_length=2000)
 
 
 class LungSoundOut(APIModel):
@@ -164,7 +227,15 @@ class VisitOut(APIModel):
     closed_at: datetime | None = None
     checked_in_at: datetime | None = None
     checked_in_by_name: str | None = None
+    allergies_reviewed_at: datetime | None = None
+    allergies_reviewed_by_name: str | None = None
+    meds_reviewed_at: datetime | None = None
+    meds_reviewed_by_name: str | None = None
     current: bool = False
+
+
+class VisitReviewWrite(APIModel):
+    section: Literal["allergies", "medications"]
 
 
 class StatusOut(APIModel):
@@ -216,6 +287,8 @@ class PatientOut(APIModel):
     labs: list[LabOut]
     vitals: list[VitalOut]
     lung_sounds: list[LungSoundOut] = []
+    immunizations: list[ImmunizationOut] = []
+    therapy_records: list[TherapyRecordOut] = []
     family_history: str
     surgical_history: str
     social_history: str
@@ -313,6 +386,7 @@ class AddendumOut(APIModel):
     author_name: str
     body: str
     created_at: datetime
+    by_instructor: bool = False
 
 
 class NoteOut(APIModel):
@@ -366,6 +440,17 @@ class CommentBody(APIModel):
     comment: str = ""
 
 
+class RubricCriterionIn(APIModel):
+    id: str | None = Field(default=None, max_length=16)
+    label: str = Field(max_length=200)
+    detail: str = Field(default="", max_length=2000)
+    max_points: int | None = None
+
+
+class RubricCriteriaIn(APIModel):
+    criteria: list[RubricCriterionIn] = Field(max_length=60)
+
+
 class AddendumBody(APIModel):
     body: str = Field(min_length=1)
 
@@ -413,6 +498,24 @@ class AppointmentOut(APIModel):
     when: datetime
     kind: str
     with_whom: str
+    status: str = "scheduled"
+    notes: str | None = None
+    created_by_name: str | None = None
+
+
+class AppointmentWrite(APIModel):
+    when: datetime
+    kind: str = Field(min_length=1, max_length=120)
+    with_whom: str = Field(min_length=1, max_length=120)
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+class AppointmentPatch(APIModel):
+    when: datetime | None = None
+    kind: str | None = Field(default=None, min_length=1, max_length=120)
+    with_whom: str | None = Field(default=None, min_length=1, max_length=120)
+    notes: str | None = Field(default=None, max_length=2000)
+    status: Literal["scheduled", "completed", "cancelled", "no_show"] | None = None
 
 
 class ReferralOut(APIModel):
@@ -423,6 +526,17 @@ class ReferralOut(APIModel):
     urgency: str
     created_by_name: str
     created_at: datetime
+    status: str = "sent"
+    response_note: str | None = None
+    responded_by_name: str | None = None
+    responded_at: datetime | None = None
+    patient_name: str | None = None
+    patient_mrn: str | None = None
+
+
+class ReferralUpdate(APIModel):
+    status: Literal["accepted", "scheduled", "completed", "declined"]
+    note: str | None = Field(default=None, max_length=2000)
 
 
 class ReferralCreate(APIModel):
@@ -504,6 +618,13 @@ class CaseVitalIn(APIModel):
     value: str = ""
 
 
+class CaseImmunizationIn(APIModel):
+    vaccine: str = ""
+    administered_on: date | None = None
+    dose: str | None = None
+    notes: str | None = None
+
+
 class CaseLungSoundIn(APIModel):
     location: str = ""
     finding: str = ""
@@ -546,6 +667,7 @@ class CaseIn(APIModel):
     labs: list[CaseLabIn] = []
     vitals: list[CaseVitalIn] = []
     lung_sounds: list[CaseLungSoundIn] = []
+    immunizations: list[CaseImmunizationIn] = []
     section_locks: dict[str, bool] | None = None
     prefill_sections: list[str] | None = None
     unit: str | None = None
@@ -729,10 +851,24 @@ class ClinicalOrderOut(APIModel):
     priority: Literal["routine", "stat"]
     specimen: str | None = None
     instructions: str | None = None
-    status: Literal["ordered", "cancelled"]
+    status: Literal["ordered", "resulted", "cancelled"]
     ordered_by_name: str
     ordered_at: datetime
     updated_at: datetime | None = None
+    resulted_at: datetime | None = None
+    resulted_by_name: str | None = None
+
+
+class OrderResultWrite(APIModel):
+    """One analyte reported back on a lab order. Several analytes = several calls (e.g. a BMP)."""
+
+    name: str | None = Field(default=None, max_length=120)
+    value: str = Field(min_length=1, max_length=40)
+    unit: str = Field(default="", max_length=40)
+    reference_range: str = Field(default="", max_length=40)
+    flag: Literal["H", "L", ""] | None = None
+    collected_at: date
+    final: bool = True
 
 
 class MedicationOrderCreate(APIModel):
@@ -773,12 +909,6 @@ class ScoreCriterion(APIModel):
 class ScoreWrite(APIModel):
     criteria: list[ScoreCriterion] = []
     overall_feedback: str = ""
-
-
-class InstructorEdit(APIModel):
-    content: dict[str, str] | None = None
-    diagnoses: list[IcdCode] | None = None
-    cpt_codes: list[CptSelection] | None = None
 
 
 class PortalAccess(APIModel):
@@ -842,6 +972,7 @@ class SimLabRoomOut(APIModel):
     map_h: int
     soft_capacity: int | None = None
     bed_options: list[str] = []
+    archived_at: datetime | None = None
 
 
 class SimLabAssignmentWrite(APIModel):

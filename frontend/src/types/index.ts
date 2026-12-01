@@ -12,6 +12,8 @@ export interface RoleAssignment {
   role: Role;
   discipline?: Discipline;
   courseIds: string[];
+  /** What this role may do. Sent by the API, which keeps the only copy of the permission matrix. */
+  permissions?: string[];
 }
 
 export interface User {
@@ -48,7 +50,7 @@ export interface Course {
   code: string;
   title: string;
   term: string;
-  track?: "pharmacy" | "nursing" | null;
+  track?: "pharmacy" | "nursing" | "physical_therapy" | null;
   status: CourseStatus;
   inactivityDays?: number;
   instructorIds: string[];
@@ -131,6 +133,45 @@ export interface Medication {
   flags?: { code: string; message: string }[];
   acknowledgedFlags?: string[];
   clearFlags?: boolean;
+  /** Medication history: what the patient reports actually taking. */
+  reconcileStatus?: ReconcileStatus | null;
+  reconcileNote?: string | null;
+  reconciledAt?: string | null;
+  reconciledByName?: string | null;
+}
+
+export type ReconcileStatus = "taking_as_prescribed" | "taking_differently" | "not_taking" | "stopped";
+
+export type TherapyKind = "measure" | "goal" | "treatment" | "plan";
+export type GoalProgress = "not_started" | "progressing" | "met" | "not_met" | "discontinued";
+
+/** One row of the rehab flowsheet. Kind-specific fields live in details. */
+export interface TherapyRecord {
+  id?: string;
+  encounterId?: string | null;
+  kind: TherapyKind;
+  category?: string | null;
+  label: string;
+  side?: "left" | "right" | "bilateral" | null;
+  value?: string | null;
+  unit?: string | null;
+  details: {
+    term?: "short" | "long";
+    progress?: GoalProgress;
+    baseline?: string | null;
+    target?: string | null;
+    targetDate?: string | null;
+    minutes?: number;
+    timed?: boolean;
+    frequency?: string | null;
+    durationWeeks?: number | null;
+    prognosis?: string | null;
+    interventions?: string | null;
+  };
+  notes?: string | null;
+  recordedAt?: string | null;
+  recordedByName?: string | null;
+  status?: "recorded" | "entered_in_error" | "superseded";
 }
 
 export interface LabResult {
@@ -141,6 +182,7 @@ export interface LabResult {
   referenceRange: string;
   flag?: "H" | "L";
   collectedAt: string;
+  orderId?: string | null;
 }
 
 export interface Vital {
@@ -162,6 +204,16 @@ export interface LungSound {
   notes?: string | null;
   recordedAt?: string;
   recordedByName?: string;
+  status?: "recorded" | "entered_in_error";
+}
+
+export interface Immunization {
+  id?: string;
+  vaccine: string;
+  administeredOn?: string | null;
+  dose?: string | null;
+  notes?: string | null;
+  recordedByName?: string | null;
   status?: "recorded" | "entered_in_error";
 }
 
@@ -192,6 +244,10 @@ export interface Visit {
   closedAt?: string | null;
   checkedInAt?: string | null;
   checkedInByName?: string | null;
+  allergiesReviewedAt?: string | null;
+  allergiesReviewedByName?: string | null;
+  medsReviewedAt?: string | null;
+  medsReviewedByName?: string | null;
   current: boolean;
 }
 
@@ -238,6 +294,8 @@ export interface Patient {
   labs: LabResult[];
   vitals: Vital[];
   lungSounds?: LungSound[];
+  immunizations?: Immunization[];
+  therapyRecords?: TherapyRecord[];
   familyHistory: string;
   surgicalHistory: string;
   socialHistory: string;
@@ -271,6 +329,8 @@ export type NoteTemplateId =
   | "telehealth_visit"
   | "pharmacy_mtm"
   | "pt_daily_soap"
+  | "ot_daily_soap"
+  | "slp_treatment_note"
   | "general_soap";
 
 export interface IcdCode {
@@ -298,6 +358,7 @@ export interface Addendum {
   authorName: string;
   body: string;
   createdAt: string;
+  byInstructor?: boolean;
 }
 
 export interface AuthoredCase extends Patient {
@@ -347,12 +408,17 @@ export interface AuditEntry {
   detail?: string;
 }
 
+export type AppointmentStatus = "scheduled" | "completed" | "cancelled" | "no_show";
+
 export interface Appointment {
   id: string;
   patientId: string;
   when: string;
   kind: string;
   withWhom: string;
+  status?: AppointmentStatus;
+  notes?: string | null;
+  createdByName?: string | null;
 }
 
 export interface Referral {
@@ -363,7 +429,15 @@ export interface Referral {
   urgency: "routine" | "urgent";
   createdByName: string;
   createdAt: string;
+  status?: ReferralStatus;
+  responseNote?: string | null;
+  respondedByName?: string | null;
+  respondedAt?: string | null;
+  patientName?: string | null;
+  patientMrn?: string | null;
 }
+
+export type ReferralStatus = "sent" | "accepted" | "scheduled" | "completed" | "declined";
 
 export interface RosterRow {
   fullName: string;

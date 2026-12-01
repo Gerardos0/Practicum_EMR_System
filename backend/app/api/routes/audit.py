@@ -14,7 +14,7 @@ from app.services.charts import ensure_visible, load_patient
 router = APIRouter(prefix="/audit", tags=["audit"])
 
 
-async def _events_for_patient(db: DbSession, patient_id: uuid.UUID) -> list[AuditEvent]:
+async def _events_for_patient(db: DbSession, patient_id: uuid.UUID, before: int | None, limit: int) -> list[AuditEvent]:
     note_ids = [str(item) for item in (await db.scalars(select(ClinicalNote.id).where(ClinicalNote.patient_id == patient_id))).all()]
     administration_ids = [
         str(item)
@@ -27,7 +27,9 @@ async def _events_for_patient(db: DbSession, patient_id: uuid.UUID) -> list[Audi
         matched.append((AuditEvent.entity_type == "note") & (AuditEvent.entity_id.in_(note_ids)))
     if administration_ids:
         matched.append((AuditEvent.entity_type == "medication_administration") & (AuditEvent.entity_id.in_(administration_ids)))
-    statement = select(AuditEvent).where(or_(*matched)).order_by(AuditEvent.occurred_at.desc()).limit(300)
+    statement = select(AuditEvent).where(or_(*matched)).order_by(AuditEvent.id.desc()).limit(limit)
+    if before is not None:
+        statement = statement.where(AuditEvent.id < before)
     return list((await db.scalars(statement)).all())
 
 
@@ -86,7 +88,10 @@ async def list_audit(
     role: Annotated[str, Query()],
     course_id: Annotated[uuid.UUID | None, Query()] = None,
     patient_id: Annotated[uuid.UUID | None, Query()] = None,
+    before: Annotated[int | None, Query(description="Return events older than this event id (paging).")] = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 200,
 ):
+    """Newest first. Page back with ``before`` set to the last id you received (B-20)."""
     rows = await memberships_for(db, user.id)
     if patient_id is not None:
         require(role, "audit:view", "Your role can't view the audit log.")
@@ -94,7 +99,7 @@ async def list_audit(
         await ensure_visible(db, patient, user, role, rows, request_ip=None)
         if course_id is not None and course_id != patient.course_id:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "This patient isn't in that class.")
-        events = await _events_for_patient(db, patient.id)
+        events = await _events_for_patient(db, patient.id, before, limit)
     else:
         student_self = role == "student"
         if student_self:
@@ -109,7 +114,10 @@ async def list_audit(
             require_held_role(user, role, rows)
         else:
             require_course(role, course_id, user, rows)
-        statement = select(AuditEvent).order_by(AuditEvent.occurred_at.desc()).limit(300)
+        # Ids grow with time, so they order events and make a stable paging cursor.
+        statement = select(AuditEvent).order_by(AuditEvent.id.desc()).limit(limit)
+        if before is not None:
+            statement = statement.where(AuditEvent.id < before)
         if course_id is not None:
             statement = statement.where(AuditEvent.course_id == course_id)
         if student_self:

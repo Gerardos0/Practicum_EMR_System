@@ -45,7 +45,7 @@ async def search_medications(term: str) -> list[dict[str, str]]:
     except (httpx.HTTPError, ValueError) as exc:
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE,
-            "Medication search is unavailable. The Lexicomp catalog is not connected.",
+            "Medication search (RxNorm) is unavailable right now. Type the medication name instead.",
         ) from exc
     candidates = payload.get("approximateGroup", {}).get("candidate") or []
     seen: set[str] = set()
@@ -111,15 +111,20 @@ def search_cpt(term: str) -> list[dict[str, str]]:
     return rows
 
 
+# Lexicomp (UpToDate Lexidrug) is reached through the university library at online.lexi.com.
+# A licensed API is a separate agreement; without one, students check interactions there.
+DEFAULT_LEXICOMP_URL = "https://online.lexi.com"
+
+
 def lexicomp_status() -> dict:
-    library = (settings.LEXICOMP_URL or "").strip() or None
+    library = (settings.LEXICOMP_URL or "").strip() or DEFAULT_LEXICOMP_URL
     api_url = (settings.LEXICOMP_API_URL or "").strip()
     api_key = (settings.LEXICOMP_API_KEY or "").strip()
     configured = bool(api_url and api_key)
     if configured:
         detail = "Interaction results come from Lexicomp."
     else:
-        detail = "The interaction check is unavailable."
+        detail = "Open Lexicomp through the UTEP library to check interactions. The in-app list is a small teaching set."
     return {"configured": configured, "url": library, "detail": detail}
 
 

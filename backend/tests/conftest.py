@@ -60,7 +60,14 @@ async def db_session():
 
     async with engine.connect() as connection:
         transaction = await connection.begin()
-        session = AsyncSession(bind=connection, expire_on_commit=False, join_transaction_mode="create_savepoint")
+        # Match app.db.session (expire_on_commit=False, autoflush=False) so tests see
+        # the same flush behavior as the running API.
+        session = AsyncSession(
+            bind=connection,
+            expire_on_commit=False,
+            autoflush=False,
+            join_transaction_mode="create_savepoint",
+        )
         try:
             yield session
         finally:

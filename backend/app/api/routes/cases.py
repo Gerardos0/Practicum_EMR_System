@@ -4,7 +4,7 @@ from typing import Annotated
 from fastapi import APIRouter, File, HTTPException, Query, Request, Response, UploadFile, status
 
 from app.api.deps import CurrentUser, DbSession
-from app.schemas.clinical import AnswerKeyIn, AnswerKeyOut, CaseCopyIn, CaseIn, CaseOut, PatientOut, StartSimulation, TriggersIn, TriggersOut
+from app.schemas.clinical import AnswerKeyIn, AnswerKeyOut, CaseCopyIn, CaseIn, CaseOut, PatientOut, RubricCriteriaIn, StartSimulation, TriggersIn, TriggersOut
 from app.services.access import can, ensure_course_open, memberships_for, require_course
 from app.services.answer_keys import deny_answer_key, read_answer_key, upsert_answer_key
 from app.services.audit import log_event
@@ -247,6 +247,34 @@ async def post_case_rubric(
     )
     await db.commit()
     return guide
+
+
+@router.put("/{case_id}/rubric")
+async def put_case_rubric(
+    case_id: uuid.UUID,
+    body: RubricCriteriaIn,
+    db: DbSession,
+    user: CurrentUser,
+    request: Request,
+    role: Annotated[str, Query()],
+):
+    """Save criteria the instructor reviewed or typed after an upload."""
+    from app.services.rubric_import import clean_criteria
+
+    patient = await load_case(db, case_id)
+    rows = await memberships_for(db, user.id)
+    await _require_author(db, user, role, rows, patient.course_id, request, "case.grading_guide")
+    await ensure_course_open(db, patient.course_id)
+    criteria = clean_criteria([item.model_dump() for item in body.criteria])
+    previous = patient.grading_guide or {}
+    patient.grading_guide = {"file_name": previous.get("file_name"), "criteria": criteria}
+    await log_event(
+        db, action="case.grading_guide", entity_type="patient", entity_id=str(patient.id),
+        actor_user_id=user.id, course_id=patient.course_id, ip_address=_ip(request),
+        detail=f"{len(criteria)} criteria edited",
+    )
+    await db.commit()
+    return patient.grading_guide
 
 
 @router.put("/{case_id}/triggers", response_model=TriggersOut, response_model_exclude_none=True)

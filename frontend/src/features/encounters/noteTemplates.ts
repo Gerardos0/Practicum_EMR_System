@@ -1,4 +1,6 @@
 import type { Discipline, NoteTemplateId, Patient } from "../../types";
+import { currentPlan, liveRecords, sideLabel, thisVisit, treatmentTotals } from "../therapy/therapy";
+import { currentVisit } from "../visit/officeVisit";
 
 export type FieldKind = "text" | "textarea" | "icd10" | "medrec";
 
@@ -100,6 +102,78 @@ const ptDaily: NoteTemplate = {
   ],
 };
 
+const otDaily: NoteTemplate = {
+  id: "ot_daily_soap",
+  name: "OT daily note (SOAP)",
+  disciplines: ["occupational_therapy"],
+  sections: [
+    {
+      id: "S", title: "Subjective",
+      fields: [
+        { id: "visit_number", label: "Visit number", kind: "text" },
+        { id: "subjective", label: "Patient report", kind: "textarea", rows: 3, placeholder: "Pain, fatigue, how daily tasks went since last visit, patient goals" },
+      ],
+    },
+    {
+      id: "O", title: "Objective",
+      fields: [
+        { id: "measures", label: "Functional performance", kind: "textarea", rows: 3, placeholder: "ADLs and IADLs with assist level (independent, supervision, min/mod/max assist); ROM, grip, coordination, cognition screens" },
+        { id: "interventions", label: "Interventions performed", kind: "textarea", rows: 3, placeholder: "Task training, adaptive equipment, therapeutic activity or exercise, with time and response" },
+      ],
+    },
+    {
+      id: "A", title: "Assessment",
+      fields: [
+        { id: "dx", label: "Diagnoses (ICD-10)", kind: "icd10" },
+        { id: "progress", label: "Progress toward functional goals", kind: "textarea", rows: 3, placeholder: "What changed, what limits function, safety concerns" },
+      ],
+    },
+    {
+      id: "P", title: "Plan",
+      fields: [
+        { id: "plan", label: "Plan", kind: "textarea", rows: 3, placeholder: "Next visit focus, frequency and duration, home program, equipment" },
+        { id: "goals", label: "Goal status", kind: "textarea", rows: 2, placeholder: "Met / progressing / not met for each functional goal" },
+      ],
+    },
+  ],
+};
+
+const slpTreatment: NoteTemplate = {
+  id: "slp_treatment_note",
+  name: "SLP treatment note (SOAP)",
+  disciplines: ["speech_language_pathology"],
+  sections: [
+    {
+      id: "S", title: "Subjective",
+      fields: [
+        { id: "subjective", label: "Patient and caregiver report", kind: "textarea", rows: 3, placeholder: "Communication or swallowing since last visit, alertness, concerns" },
+      ],
+    },
+    {
+      id: "O", title: "Objective",
+      fields: [
+        { id: "measures", label: "Performance data", kind: "textarea", rows: 3, placeholder: "Task accuracy (% with cue level), intelligibility, standardized scores, signs of aspiration on trials" },
+        { id: "interventions", label: "Interventions performed", kind: "textarea", rows: 3, placeholder: "Speech, language, cognitive-communication, or swallowing tasks and strategies trained" },
+      ],
+    },
+    {
+      id: "A", title: "Assessment",
+      fields: [
+        { id: "dx", label: "Diagnoses (ICD-10)", kind: "icd10" },
+        { id: "progress", label: "Progress and prognosis", kind: "textarea", rows: 3 },
+      ],
+    },
+    {
+      id: "P", title: "Plan",
+      fields: [
+        { id: "recommendations", label: "Diet and communication recommendations", kind: "textarea", rows: 2, placeholder: "Diet texture and liquid level (IDDSI), swallowing precautions, communication strategies" },
+        { id: "plan", label: "Plan", kind: "textarea", rows: 3, placeholder: "Next session focus, frequency, caregiver education, referrals" },
+        { id: "goals", label: "Goal status", kind: "textarea", rows: 2, placeholder: "Met / progressing / not met for each goal" },
+      ],
+    },
+  ],
+};
+
 const generalSoap: NoteTemplate = {
   id: "general_soap",
   name: "General encounter note (SOAP)",
@@ -186,6 +260,8 @@ export const TEMPLATES: Record<NoteTemplateId, NoteTemplate> = {
   telehealth_visit: telehealth,
   pharmacy_mtm: pharmacyMtm,
   pt_daily_soap: ptDaily,
+  ot_daily_soap: otDaily,
+  slp_treatment_note: slpTreatment,
   general_soap: generalSoap,
 };
 
@@ -275,8 +351,48 @@ export function prefillFromPatient(templateId: string, patient: Patient, templat
     put("measures", picked);
   }
   if (enabled.has("history")) put("history", historyBlock(patient));
+  if (enabled.has("therapy")) {
+    const blocks = therapyBlocks(patient);
+    if (blocks.measures) {
+      delete draft.measures;
+      put("measures", [blocks.measures, enabled.has("vitals") ? vitals : ""].filter(Boolean).join(". "));
+    }
+    put("interventions", blocks.interventions);
+    put("goals", blocks.goals);
+    put("plan", blocks.plan);
+  }
 
   return draft;
+}
+
+/** The PT flowsheet as note text: this visit's measures and treatment, goal status, and the plan of care. */
+export function therapyBlocks(patient: Patient): { measures: string; interventions: string; goals: string; plan: string } {
+  const visit = currentVisit(patient);
+  const rows = liveRecords(patient);
+  const today = thisVisit(rows, visit);
+  const side = (value?: string | null) => (sideLabel(value) ? `${sideLabel(value)} ` : "");
+  const measures = today
+    .filter((row) => row.kind === "measure")
+    .map((row) => `${side(row.side)}${row.label}: ${row.value}${row.unit ? ` ${row.unit}` : ""}`)
+    .join("; ");
+  const treatments = today.filter((row) => row.kind === "treatment");
+  const totals = treatmentTotals(today);
+  const interventions = treatments.length
+    ? `${treatments.map((row) => `${row.label} (${row.details.minutes ?? 0} min)`).join("; ")}. Total treatment time ${totals.total} min.`
+    : "";
+  const goals = rows
+    .filter((row) => row.kind === "goal")
+    .map((row) => `${row.details.term === "long" ? "LTG" : "STG"}: ${row.label} - ${(row.details.progress ?? "not_started").replace(/_/g, " ")}`)
+    .join("\n");
+  const plan = currentPlan(patient);
+  const planText = plan
+    ? [
+      [plan.details.frequency && `Frequency ${plan.details.frequency}`, plan.details.durationWeeks && `for ${plan.details.durationWeeks} weeks`,
+        plan.details.prognosis && `prognosis ${plan.details.prognosis.toLowerCase()}`].filter(Boolean).join(", "),
+      plan.details.interventions && `Planned: ${plan.details.interventions}`,
+    ].filter(Boolean).join(". ")
+    : "";
+  return { measures, interventions, goals, plan: planText };
 }
 
 /** Seed ICD picks from the chart problem list when codes are present. */

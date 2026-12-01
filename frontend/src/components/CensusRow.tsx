@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Box, Typography } from "@mui/material";
 import { simulation as sim, utep } from "../theme/tokens";
+import { visuallyHidden } from "../utils/visuallyHidden";
 import { SimulationBadge } from "./SimulationMode";
 
 const WIDE = "@container (min-width: 720px)";
@@ -13,6 +14,7 @@ interface Props {
   secondary?: string;
   highlight?: boolean;
   onOpen?: () => void;
+  /** Read before the visible name, e.g. "Open chart for Chen, Maya". The visible text stays part of the name (WCAG 2.5.3). */
   ariaLabel: string;
   note?: ReactNode;
   actions?: ReactNode;
@@ -80,9 +82,9 @@ export default function CensusRow({
           component="button"
           type="button"
           onClick={onOpen}
-          aria-label={ariaLabel}
           sx={{ ...nameButtonSx, gridArea: "name" }}
         >
+          <Box component="span" sx={visuallyHidden}>{ariaLabel}. </Box>
           <NameLines title={title} meta={meta} simulation={simulation} />
         </Box>
       ) : (

@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Alert, Box, Button, Paper, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from "@mui/material";
+import { Alert, Box, Button, Chip, Paper, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from "@mui/material";
+import PendingLabOrders from "./PendingLabOrders";
 import type { Patient } from "../../types";
 import { addLab } from "../../api/chart";
 import { useSession } from "../auth/useSession";
@@ -26,6 +27,7 @@ export default function LabsTab({ patient, onChange }: { patient: Patient; onCha
   return (
     <Stack spacing={2}>
       {error && <Alert severity="error">{error}</Alert>}
+      <PendingLabOrders patient={patient} editable={editable} onChange={onChange} />
       {editable && (
         <Paper sx={{ p: 2, borderRadius: "16px" }}>
           <Typography component="h2" variant="h6" sx={{ mb: 1.5 }}>Add a result</Typography>
@@ -52,7 +54,10 @@ export default function LabsTab({ patient, onChange }: { patient: Patient; onCha
               <TableBody>
                 {patient.labs.map((lab) => (
                   <TableRow key={lab.id}>
-                    <TableCell>{lab.name}</TableCell>
+                    <TableCell>
+                      {lab.name}
+                      {lab.orderId && <Chip size="small" variant="outlined" label="From order" sx={{ ml: 1 }} />}
+                    </TableCell>
                     <TableCell align="right">{lab.value}{lab.flag ? ` ${lab.flag}` : ""}</TableCell>
                     <TableCell>{lab.unit}</TableCell>
                     <TableCell>{lab.referenceRange}</TableCell>

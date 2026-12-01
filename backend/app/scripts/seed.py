@@ -15,6 +15,7 @@ from app.core.security import hash_password
 from app.db.session import AsyncSessionLocal, engine
 from app.models.audit import AuditEvent
 from app.models.clinical import (
+    CHART_COLLECTIONS,
     Allergy,
     Appointment,
     CaseAnswerKey,
@@ -188,12 +189,11 @@ async def _seed_courses_and_people(db, roles, disciplines, password: str | None)
         program_admin.roles.append(roles["admin"])
     pharmacy = disciplines["pharmacy"]
     therapy = disciplines["physical_therapy"]
-    nursing = disciplines["nursing"]
     await _member(db, daniel, phar, roles["student"], pharmacy)
     await _member(db, clarissa, phar, roles["student"], pharmacy)
     await _member(db, ana, phar, roles["student"], pharmacy)
     await _member(db, sam, phar, roles["student"], pharmacy)
-    await _member(db, luis, pt, roles["student"], nursing)
+    await _member(db, luis, pt, roles["student"], therapy)
     await _member(db, gerardo, phar, roles["instructor"], None)
     await _member(db, gerardo, pt, roles["instructor"], None)
     await _member(db, joe, phar, roles["instructor"], None)
@@ -567,7 +567,7 @@ async def _demo_case_work(db, maya, andre, ana, clarissa, luis, gerardo, pharmac
     for master in (maya, andre):
         await db.refresh(
             master,
-            attribute_names=["allergies", "medications", "problems", "labs", "vitals", "lung_sounds", "encounters"],
+            attribute_names=list(CHART_COLLECTIONS),
         )
 
     maya_ana = await _ensure_chart(db, "TR-CASE-MAYA-AR", lambda: _clone_case(db, maya, "TR-CASE-MAYA-AR", ana))
@@ -646,7 +646,7 @@ async def _demo_case_work(db, maya, andre, ana, clarissa, luis, gerardo, pharmac
     )
 
 
-_CHART_TREE = ("allergies", "medications", "problems", "labs", "vitals", "lung_sounds", "encounters")
+_CHART_TREE = CHART_COLLECTIONS
 
 
 async def _chart_snapshot(db, patient: Patient) -> dict:
@@ -706,7 +706,7 @@ async def _clone_case(db, source: Patient, mrn: str, owner: User) -> Patient:
             bed=source.bed,
         )],
     )
-    for item in source.allergies:
+    for item in source.recorded_allergies:
         chart.allergies.append(
             Allergy(substance=item.substance, reaction=item.reaction, severity=item.severity, category=item.category)
         )
@@ -1749,6 +1749,8 @@ def _andre(course: Course, author: User) -> Patient:
     )
     chart.past_medical_history = "No chronic illness. One prior episode of low back pain two years ago that resolved with rest."
     chart.created_by_id = author.id
+    # Fill from chart pulls the PT flowsheet (measures, treatment, goals) into the daily note.
+    chart.prefill_sections = ["chief_complaint", "vitals", "therapy", "diagnoses"]
     _fill_andre(chart)
     return chart
 
@@ -2133,8 +2135,7 @@ def _patient(**kwargs) -> Patient:
 
 async def _mixed_names(db, phar, pt, daniel, luis, gerardo, joe, pharmacy, therapy, hashed) -> None:
     role = await db.scalar(select(Role).where(Role.code == "student"))
-    nursing = await db.scalar(select(Discipline).where(Discipline.code == "nursing"))
-    clinic = nursing or therapy
+    clinic = therapy  # PHYT 6310 is a physical therapy course.
     roster = [
         ("mateo.flores@miners.utep.edu", "Mateo", "Flores", "800701001", "1001", phar, pharmacy),
         ("sofia.herrera@miners.utep.edu", "Sofia", "Herrera", "800701002", "1002", phar, pharmacy),
@@ -2286,6 +2287,25 @@ async def _deactivate_demo(db, student: User, course: Course, role: Role, actor:
     membership.deactivated_by_id = actor.id
 
 
+async def _ensure_fresh_pt_visit(db, andre: Patient, pt: Course, gerardo: User) -> None:
+    """A PT student with an untouched copy of the Andre Brooks case, ready to start the visit.
+
+    Luis's copy is a finished demo for review; this one is a newly assigned case.
+    """
+    from app.services.charts import assign_case
+
+    student = await _user_by_email(db, "carlos.mendoza@miners.utep.edu")
+    if student is None:
+        return
+    has_copy = await db.scalar(
+        select(Patient.id).where(
+            Patient.owner_id == student.id, Patient.case_key == andre.case_key, Patient.deleted_at.is_(None),
+        )
+    )
+    if has_copy is None:
+        await assign_case(db, source=andre, owner=student, actor=gerardo, role="instructor", course_id=pt.id, ip=None)
+
+
 async def _user_by_email(db, email: str) -> User | None:
     return await db.scalar(select(User).where(User.email == email))
 
@@ -2315,7 +2335,11 @@ async def ensure_live_demo() -> None:
         noah = await _user_by_email(db, "noah.garcia@miners.utep.edu")
         already = await db.scalar(select(Patient.id).where(Patient.mrn == "CASE-10001"))
         maya, andre = await _ensure_cases(db, phar, pt, gerardo)
+        if not andre.prefill_sections:
+            # Let Fill from chart pull the PT flowsheet into the daily note (older databases included).
+            andre.prefill_sections = ["chief_complaint", "vitals", "therapy", "diagnoses"]
         await _demo_case_work(db, maya, andre, ana, clarissa, luis, gerardo, pharmacy, therapy)
+        await _ensure_fresh_pt_visit(db, andre, pt, gerardo)
         await _simulations(db, gerardo)
         await _clarissa_work(db, gerardo)
         await _retire_clutter(db)
@@ -2377,7 +2401,14 @@ async def reset_demo_data(db) -> None:
     """Delete every person, course, chart and log row, keeping reference data and the sim lab rooms."""
     tables = await _reset_tables(db)
     if tables:
+        # audit_events refuses TRUNCATE (append-only, B-20). This deliberate, confirmed reset is the one
+        # exception: lift that guard inside this transaction only. Row edits and deletes stay blocked.
+        guarded = "audit_events" in tables
+        if guarded:
+            await db.execute(text("ALTER TABLE audit_events DISABLE TRIGGER audit_events_no_truncate"))
         await db.execute(text("TRUNCATE " + ", ".join(f'"{name}"' for name in tables) + " CASCADE"))
+        if guarded:
+            await db.execute(text("ALTER TABLE audit_events ENABLE TRIGGER audit_events_no_truncate"))
 
 
 def main() -> None:
@@ -2391,9 +2422,12 @@ def main() -> None:
     args = parser.parse_args()
     password = None
     if args.admin_email:
-        password = getpass.getpass("Admin password (min 8 chars): ")
-        if len(password) < 8:
-            raise SystemExit("Password too short.")
+        from app.core.password_policy import MIN_LENGTH, password_problem
+
+        password = getpass.getpass(f"Admin password (min {MIN_LENGTH} chars): ")
+        problem = password_problem(password, email=args.admin_email)
+        if problem:
+            raise SystemExit(problem)
         if password != getpass.getpass("Confirm password: "):
             raise SystemExit("Passwords don't match.")
     if args.reset and _demo_password() is None:
@@ -2414,6 +2448,8 @@ def main() -> None:
                 await db.commit()
             print("Demo data cleared.")
         await seed(args.admin_email, password)
+        # The sample cases (Maya Chen, Andre Brooks) and their assigned copies. Production startup runs this too.
+        await ensure_live_demo()
         await engine.dispose()
 
     asyncio.run(_run())

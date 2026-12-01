@@ -8,10 +8,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import CurrentUser, DbSession
-from app.models.clinical import ClinicalNote, Course, Patient
+from app.models.clinical import ClinicalNote, Course, Patient, SimulationAssignment
 from app.models.user import User
 from app.models.clinical import ClinicalOrder, MedicationAdministration, MedicationOrder
 from app.schemas.clinical import (
+    VisitReviewWrite,
     AdministerWrite,
     AdministrationReview,
     AllergyWrite,
@@ -21,6 +22,7 @@ from app.schemas.clinical import (
     ClinicalOrderCreate,
     ClinicalOrderOut,
     ClinicalOrderUpdate,
+    OrderResultWrite,
     HistoryWrite,
     LabWrite,
     MedicationOrderCreate,
@@ -37,6 +39,10 @@ from app.schemas.clinical import (
     StatusPatch,
     TriggersOut,
     LungSoundWrite,
+    ImmunizationWrite,
+    MedicationReconcileWrite,
+    TherapyGoalUpdate,
+    TherapyRecordWrite,
     VitalWrite,
 )
 from app.schemas.intake import IntakeData, StaffIntakeOut
@@ -47,6 +53,12 @@ from app.services.chart_edits import (
     clinical_order_out,
     create_clinical_order,
     add_lung_sound,
+    add_immunization,
+    add_therapy_record,
+    mark_therapy_entered_in_error,
+    reconcile_medication,
+    update_therapy_goal,
+    mark_immunization_entered_in_error,
     add_medication,
     add_problem,
     add_vital,
@@ -65,15 +77,14 @@ from app.services.chart_edits import (
     submit_medication_order,
     update_allergy,
     update_clinical_order,
+    result_lab_order,
     update_medication,
 )
-from app.services.access import can, ensure_course_open, ensure_student_may_enter, may_read_note, memberships_for, require, require_course
-from app.services.answer_keys import deny_answer_key, read_answer_key, release_answer_key
 from app.services.access import can, ensure_course_open, ensure_student_may_enter, may_read_note, memberships_for, require, require_course, require_held_role
 from app.services.answer_keys import deny_answer_key, read_answer_key
 from app.services.cases import deny_triggers, grading_guide_for, triggers_for
 from app.services.audit import log_event
-from app.services.charts import GRADED_LOCK, graded_case, apply_status, assign_case, ensure_student_may_chart, ensure_visible, load_patient, owner_name_for, reset_practice, start_visit, student_may_chart, student_may_view, unassign_case
+from app.services.charts import GRADED_LOCK, graded_case, apply_status, assign_case, ensure_student_may_chart, ensure_visible, load_patient, mark_visit_review, owner_name_for, reset_practice, start_visit, student_may_chart, student_may_view, unassign_case
 from app.services.intake import get_intake
 from app.services.simulation import assigned_patient_ids, end_simulation, presence_rows, station_for
 from app.services.portal_accounts import chart_is_claimed, create_invite, ensure_chart_eligible
@@ -418,35 +429,6 @@ async def get_copy_answer_key(
     return payload
 
 
-@router.post("/{patient_id}/answer-key/release", response_model_exclude_none=True)
-async def release_copy_answer_key(
-    patient_id: uuid.UUID,
-    db: DbSession,
-    user: CurrentUser,
-    request: Request,
-    role: Annotated[str, Query()],
-):
-    patient = await load_patient(db, patient_id)
-    rows = await memberships_for(db, user.id)
-    require_course(role, patient.course_id, user, rows)
-    require(role, "note:cosign", "Only an instructor can release the answer key.")
-    await release_answer_key(db, patient, user)
-    await log_event(
-        db,
-        action="answer_key.release",
-        entity_type="patient",
-        entity_id=str(patient.id),
-        actor_user_id=user.id,
-        course_id=patient.course_id,
-        ip_address=_ip(request),
-    )
-    await db.commit()
-    return {
-        "released": True,
-        "answer_key_released_at": patient.answer_key_released_at,
-    }
-
-
 @router.get("/{patient_id}/grading-guide")
 async def get_chart_grading_guide(
     patient_id: uuid.UUID,
@@ -458,8 +440,7 @@ async def get_chart_grading_guide(
     patient = await load_patient(db, patient_id)
     rows = await memberships_for(db, user.id)
     await ensure_visible(db, patient, user, role, rows, request_ip=_ip(request))
-    if role == "student":
-        return {"file_name": None, "criteria": [], "source": "course"}
+    # Sprint 3, Team 2 Q4: students may see the rubric. Scores stay off the student view.
     return await grading_guide_for(db, patient)
 
 
@@ -521,6 +502,25 @@ async def open_encounter(
     return await _viewer_out(db, patient, user, role)
 
 
+@router.post("/{patient_id}/visit/review", response_model=PatientOut, response_model_exclude_none=True)
+async def review_visit_section(
+    patient_id: uuid.UUID,
+    body: VisitReviewWrite,
+    db: DbSession,
+    user: CurrentUser,
+    request: Request,
+    role: Annotated[str, Query()],
+):
+    """Rooming: mark allergies or medications as reviewed with the patient on the current visit."""
+    patient = await load_patient(db, patient_id)
+    rows = await memberships_for(db, user.id)
+    await ensure_visible(db, patient, user, role, rows, request_ip=_ip(request))
+    await ensure_course_open(db, patient.course_id)
+    await mark_visit_review(db, patient, user, role, body.section, _ip(request))
+    await db.commit()
+    return await _viewer_out(db, patient, user, role)
+
+
 @router.post("/{patient_id}/reset", status_code=204)
 async def reset_patient(
     patient_id: uuid.UUID,
@@ -561,6 +561,14 @@ async def _open_chart(patient_id, db, user, request, role):
     rows = await memberships_for(db, user.id)
     await ensure_visible(db, patient, user, role, rows, request_ip=_ip(request))
     await ensure_course_open(db, patient.course_id)
+    return patient
+
+
+async def _read_chart(patient_id, db, user, request, role):
+    """Viewing stays available after a course ends; only changes are blocked."""
+    patient = await load_patient(db, patient_id)
+    rows = await memberships_for(db, user.id)
+    await ensure_visible(db, patient, user, role, rows, request_ip=_ip(request))
     return patient
 
 
@@ -714,6 +722,93 @@ async def lung_sound_entered_in_error(
     return await _viewer_out(db, await load_patient(db, patient.id), user, role)
 
 
+@router.post("/{patient_id}/immunizations", response_model=PatientOut, response_model_exclude_none=True)
+async def post_immunization(patient_id: uuid.UUID, body: ImmunizationWrite, db: DbSession, user: CurrentUser, request: Request, role: Annotated[str, Query()]):
+    patient = await _open_chart(patient_id, db, user, request, role)
+    await add_immunization(db, patient, user, role, body.model_dump(), _ip(request))
+    await db.commit()
+    return await _viewer_out(db, await load_patient(db, patient.id), user, role)
+
+
+@router.post(
+    "/{patient_id}/immunizations/{immunization_id}/entered-in-error",
+    response_model=PatientOut,
+    response_model_exclude_none=True,
+)
+async def immunization_entered_in_error(
+    patient_id: uuid.UUID,
+    immunization_id: uuid.UUID,
+    db: DbSession,
+    user: CurrentUser,
+    request: Request,
+    role: Annotated[str, Query()],
+):
+    patient = await _open_chart(patient_id, db, user, request, role)
+    await mark_immunization_entered_in_error(db, patient, user, role, immunization_id, _ip(request))
+    await db.commit()
+    return await _viewer_out(db, await load_patient(db, patient.id), user, role)
+
+
+@router.post("/{patient_id}/therapy", response_model=PatientOut, response_model_exclude_none=True)
+async def post_therapy_record(
+    patient_id: uuid.UUID, body: TherapyRecordWrite, db: DbSession, user: CurrentUser, request: Request, role: Annotated[str, Query()]
+):
+    """Rehab flowsheet: record a test or measure, a goal, a treatment given, or a new plan of care."""
+    patient = await _open_chart(patient_id, db, user, request, role)
+    await add_therapy_record(db, patient, user, role, body.model_dump(), _ip(request))
+    await db.commit()
+    return await _viewer_out(db, await load_patient(db, patient.id), user, role)
+
+
+@router.patch("/{patient_id}/therapy/{record_id}", response_model=PatientOut, response_model_exclude_none=True)
+async def patch_therapy_goal(
+    patient_id: uuid.UUID,
+    record_id: uuid.UUID,
+    body: TherapyGoalUpdate,
+    db: DbSession,
+    user: CurrentUser,
+    request: Request,
+    role: Annotated[str, Query()],
+):
+    """Update a goal's progress or wording. Measures and treatments are fixed once recorded."""
+    patient = await _open_chart(patient_id, db, user, request, role)
+    await update_therapy_goal(db, patient, user, role, record_id, body.model_dump(exclude_unset=True), _ip(request))
+    await db.commit()
+    return await _viewer_out(db, await load_patient(db, patient.id), user, role)
+
+
+@router.post("/{patient_id}/therapy/{record_id}/entered-in-error", response_model=PatientOut, response_model_exclude_none=True)
+async def therapy_entered_in_error(
+    patient_id: uuid.UUID,
+    record_id: uuid.UUID,
+    db: DbSession,
+    user: CurrentUser,
+    request: Request,
+    role: Annotated[str, Query()],
+):
+    patient = await _open_chart(patient_id, db, user, request, role)
+    await mark_therapy_entered_in_error(db, patient, user, role, record_id, _ip(request))
+    await db.commit()
+    return await _viewer_out(db, await load_patient(db, patient.id), user, role)
+
+
+@router.post("/{patient_id}/medications/{medication_id}/reconcile", response_model=PatientOut, response_model_exclude_none=True)
+async def post_medication_reconcile(
+    patient_id: uuid.UUID,
+    medication_id: uuid.UUID,
+    body: MedicationReconcileWrite,
+    db: DbSession,
+    user: CurrentUser,
+    request: Request,
+    role: Annotated[str, Query()],
+):
+    """Medication history: record what the patient reports actually taking."""
+    patient = await _open_chart(patient_id, db, user, request, role)
+    await reconcile_medication(db, patient, user, role, medication_id, body.model_dump(), _ip(request))
+    await db.commit()
+    return await _viewer_out(db, await load_patient(db, patient.id), user, role)
+
+
 @router.post("/{patient_id}/labs", response_model=PatientOut, response_model_exclude_none=True)
 async def post_lab(patient_id: uuid.UUID, body: LabWrite, db: DbSession, user: CurrentUser, request: Request, role: Annotated[str, Query()]):
     patient = await _open_chart(patient_id, db, user, request, role)
@@ -748,7 +843,7 @@ async def patch_placement(patient_id: uuid.UUID, body: PlacementWrite, db: DbSes
 
 @router.get("/{patient_id}/administrations")
 async def list_administrations(patient_id: uuid.UUID, db: DbSession, user: CurrentUser, request: Request, role: Annotated[str, Query()]):
-    patient = await _open_chart(patient_id, db, user, request, role)
+    patient = await _read_chart(patient_id, db, user, request, role)
     rows = (
         await db.scalars(
             select(MedicationAdministration)
@@ -791,7 +886,7 @@ async def review_admin(
 
 @router.get("/{patient_id}/medication-orders", response_model=list[MedicationOrderOut], response_model_exclude_none=True)
 async def list_medication_orders(patient_id: uuid.UUID, db: DbSession, user: CurrentUser, request: Request, role: Annotated[str, Query()]):
-    patient = await _open_chart(patient_id, db, user, request, role)
+    patient = await _read_chart(patient_id, db, user, request, role)
     rows = (
         await db.scalars(
             select(MedicationOrder)
@@ -841,7 +936,7 @@ async def review_medication_order_route(
 
 @router.get("/{patient_id}/orders", response_model=list[ClinicalOrderOut], response_model_exclude_none=True)
 async def list_clinical_orders(patient_id: uuid.UUID, db: DbSession, user: CurrentUser, request: Request, role: Annotated[str, Query()]):
-    patient = await _open_chart(patient_id, db, user, request, role)
+    patient = await _read_chart(patient_id, db, user, request, role)
     rows = (
         await db.scalars(
             select(ClinicalOrder)
@@ -880,6 +975,23 @@ async def patch_clinical_order(
 ):
     patient = await _open_chart(patient_id, db, user, request, role)
     order = await update_clinical_order(db, patient, user, role, order_id, body.model_dump(exclude_unset=True), _ip(request))
+    await db.commit()
+    order = await db.get(ClinicalOrder, order.id)
+    return clinical_order_out(order)
+
+
+@router.post("/{patient_id}/orders/{order_id}/result", response_model=ClinicalOrderOut, response_model_exclude_none=True)
+async def post_order_result(
+    patient_id: uuid.UUID,
+    order_id: uuid.UUID,
+    body: OrderResultWrite,
+    db: DbSession,
+    user: CurrentUser,
+    request: Request,
+    role: Annotated[str, Query()],
+):
+    patient = await _open_chart(patient_id, db, user, request, role)
+    order = await result_lab_order(db, patient, user, role, order_id, body.model_dump(), _ip(request))
     await db.commit()
     order = await db.get(ClinicalOrder, order.id)
     return clinical_order_out(order)

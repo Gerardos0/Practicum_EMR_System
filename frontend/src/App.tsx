@@ -16,7 +16,6 @@ const SelectCoursePage = lazy(() => import("./features/auth/SelectCoursePage"));
 const PatientListPage = lazy(() => import("./features/patients/PatientListPage"));
 const PatientChartPage = lazy(() => import("./features/patients/PatientChartPage"));
 const PatientPortalPage = lazy(() => import("./features/portal/PatientPortalPage"));
-const PatientSignupPage = lazy(() => import("./features/portal/PatientSignupPage"));
 const NoteEditorPage = lazy(() => import("./features/encounters/NoteEditorPage"));
 const ReviewQueuePage = lazy(() => import("./features/encounters/ReviewQueuePage"));
 const NoteReviewPage = lazy(() => import("./features/encounters/NoteReviewPage"));
@@ -37,6 +36,9 @@ const MyGradesPage = lazy(() => import("./features/grades/MyGradesPage"));
 const GradeDetailPage = lazy(() => import("./features/grades/GradeDetailPage"));
 const SimulationVisitPage = lazy(() => import("./features/simulationVisit/SimulationVisitPage"));
 const TeachingPage = lazy(() => import("./features/teaching/TeachingPage"));
+
+const VisitWorkspacePage = lazy(() => import("./features/visit/VisitWorkspacePage"));
+const ReferralQueuePage = lazy(() => import("./features/scheduling/ReferralQueuePage"));
 
 function LoginRoute() {
   const { session } = useAuth();
@@ -62,7 +64,7 @@ export default function App() {
           <Suspense fallback={<RouteFallback />}>
           <Routes>
             <Route path="/" element={<LoginRoute />} />
-            <Route path="/portal/signup" element={<PatientSignupPage />} />
+            <Route path="/portal/signup" element={<Navigate to="/" replace />} />
             <Route path="/portal/login" element={<Navigate to="/" replace />} />
 
             <Route element={<RequireAuth needsCourse={false} />}>
@@ -87,6 +89,7 @@ export default function App() {
                 <Route element={<RequireAuth roles={["student", "instructor", "admin"]} courseOptionalFor={["admin"]} />}>
                   <Route path="/patients/:patientId" element={<PatientChartPage />} />
                   <Route path="/simulations/:patientId" element={<SimulationVisitPage />} />
+                  <Route path="/patients/:patientId/visit" element={<VisitWorkspacePage />} />
                 </Route>
                 <Route element={<RequireAuth roles={["instructor", "admin"]} courseOptionalFor={["admin"]} />}>
                   <Route path="/review/:noteId" element={<NoteReviewPage />} />
@@ -99,6 +102,9 @@ export default function App() {
                   <Route element={<RequireAuth roles={["student", "instructor"]} />}>
                     <Route path="/patients" element={<PatientListPage />} />
                     <Route path="/simulation" element={<SimulationPage />} />
+                  </Route>
+                  <Route element={<RequireAuth roles={["student", "instructor"]} />}>
+                    <Route path="/referrals" element={<ReferralQueuePage />} />
                   </Route>
 
                   <Route element={<RequireAuth roles={["student"]} />}>

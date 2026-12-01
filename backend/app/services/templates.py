@@ -7,6 +7,8 @@ SECTIONS: dict[str, tuple[str, ...]] = {
     "telehealth_visit": ("S", "O", "A", "P"),
     "pharmacy_mtm": ("S", "O", "MR", "A", "P"),
     "pt_daily_soap": ("S", "O", "A", "P"),
+    "ot_daily_soap": ("S", "O", "A", "P"),
+    "slp_treatment_note": ("S", "O", "A", "P"),
     "general_soap": ("S", "O", "A", "P"),
 }
 

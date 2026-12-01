@@ -22,6 +22,7 @@ from app.schemas.clinical import (
     PublicUser,
     RosterImport,
     RosterImportResult,
+    RubricCriteriaIn,
     TempPassword,
 )
 from app.services.access import can, ensure_course_open, memberships_for, require, require_course, require_held_role
@@ -104,10 +105,12 @@ async def _instructors(db, course_id: uuid.UUID) -> list[User]:
     found: list[User] = []
     seen: set[uuid.UUID] = set()
     for row in rows:
+        if row.deactivated_at is not None:
+            continue
         role = await db.get(Role, row.role_id)
         if role and role.code in {"instructor", "course_coordinator"} and row.user_id not in seen:
             user = await db.get(User, row.user_id)
-            if user:
+            if user and user.is_active and user.deleted_at is None:
                 found.append(user)
                 seen.add(user.id)
     return found
@@ -576,6 +579,39 @@ async def upload_grading_guide(
         course_id=course.id,
         ip_address=_ip(request),
         detail=course.rubric_file_name,
+    )
+    await db.commit()
+    return course_out(course, [str(person.id) for person in await _instructors(db, course.id)])
+
+
+@router.put("/{course_id}/grading-guide", response_model=CourseOut, response_model_exclude_none=True)
+async def save_grading_guide(
+    course_id: uuid.UUID,
+    body: RubricCriteriaIn,
+    db: DbSession,
+    user: CurrentUser,
+    request: Request,
+):
+    """Save course rubric criteria an instructor reviewed or typed."""
+    from app.services.rubric_import import clean_criteria
+
+    rows = await memberships_for(db, user.id)
+    role = _staff_role(user, rows, course_id)
+    if not (can(role, "case:author") or can(role, "course:manage_access")):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Your role can't edit the rubric.")
+    course = await ensure_course_open(db, course_id)
+    criteria = clean_criteria([item.model_dump() for item in body.criteria])
+    previous = course.grading_guide or {}
+    course.grading_guide = {"file_name": previous.get("file_name"), "criteria": criteria}
+    await log_event(
+        db,
+        action="course.grading_guide",
+        entity_type="course",
+        entity_id=str(course.id),
+        actor_user_id=user.id,
+        course_id=course.id,
+        ip_address=_ip(request),
+        detail=f"{len(criteria)} criteria edited",
     )
     await db.commit()
     return course_out(course, [str(person.id) for person in await _instructors(db, course.id)])

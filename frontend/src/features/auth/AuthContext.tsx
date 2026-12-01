@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { courseIdsForRole } from "../../utils/permissions";
+import { Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle } from "@mui/material";
+import { courseIdsForRole, hasPermissionData, loadPermissions } from "../../utils/permissions";
 import { logout, setActingRole } from "../../api/auth";
 import {
   readSession, refreshAccessToken, SESSION_EVENT, setSignedOutNotice, tokenExpiresAt, writeSession,
@@ -9,12 +10,13 @@ import { AuthContext, type AuthCtx } from "./useSession";
 import type { Role } from "../../types";
 
 const IDLE_MS = 15 * 60 * 1000;
+const WARN_BEFORE_MS = 2 * 60 * 1000;
 
 function load(): StoredSession | null {
   const session = readSession();
   if (!session) return null;
   const exp = tokenExpiresAt(session.accessToken);
-  if (exp !== null && exp <= Date.now()) {
+  if ((exp !== null && exp <= Date.now()) || !hasPermissionData(session.user)) {
     writeSession(null, false);
     return null;
   }
@@ -23,6 +25,7 @@ function load(): StoredSession | null {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<StoredSession | null>(load);
+  const [idleWarning, setIdleWarning] = useState(false);
   const sessionRef = useRef(session);
 
   const persist = useCallback((next: StoredSession | null) => {
@@ -45,9 +48,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!accessToken) return;
 
     let idle = 0;
+    let warn = 0;
     const arm = () => {
       window.clearTimeout(idle);
+      window.clearTimeout(warn);
+      setIdleWarning(false);
+      warn = window.setTimeout(() => setIdleWarning(true), IDLE_MS - WARN_BEFORE_MS);
       idle = window.setTimeout(() => {
+        setIdleWarning(false);
         setSignedOutNotice("You were signed out after 15 minutes of inactivity.");
         persist(null);
       }, IDLE_MS);
@@ -69,11 +77,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     events.forEach((name) => window.addEventListener(name, onActivity));
     return () => {
       window.clearTimeout(idle);
+      window.clearTimeout(warn);
       events.forEach((name) => window.removeEventListener(name, onActivity));
     };
   }, [accessToken, persist]);
 
   const value = useMemo<AuthCtx>(() => {
+    // Permissions come from the server with the user; load them before any child calls can().
+    loadPermissions(session?.user);
     const assignment = session?.user.roles.find((r) => r.role === session.activeRole) ?? null;
     return {
       session,
@@ -134,5 +145,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [session, persist]);
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={value}>
+      {children}
+      <Dialog open={Boolean(session) && idleWarning} aria-labelledby="idle-warning-title">
+        <DialogTitle id="idle-warning-title">Still working?</DialogTitle>
+        <DialogContent>
+          <DialogContentText>
+            You'll be signed out in 2 minutes because there's been no activity. Unsaved typing in a note may be lost.
+          </DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => value.signOut()}>Sign out</Button>
+          <Button
+            variant="contained"
+            autoFocus
+            onClick={() => {
+              setIdleWarning(false);
+              void refreshAccessToken();
+            }}
+          >
+            Stay signed in
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </AuthContext.Provider>
+  );
 }

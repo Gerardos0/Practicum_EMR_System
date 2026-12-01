@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from starlette.concurrency import run_in_threadpool
 
+from app.core.password_policy import password_problem
 from app.api.deps import CurrentUser, DbSession, get_current_user_allow_password_change
 from app.core.config import settings
 from app.core.security import create_access_token, hash_password, verify_password
@@ -55,22 +56,40 @@ def clear_login_rate_limits() -> None:
         _login_hits.clear()
 
 
-def _rate_limit_login(ip: str | None) -> None:
-    if not ip:
-        return
+def _throttle_enabled() -> bool:
     if settings.ENVIRONMENT in {"test", "testing"}:
-        return
+        return False
     # Pytest uses the emr_test database; don't throttle the suite.
-    if "emr_test" in settings.DATABASE_URL:
+    return "emr_test" not in settings.DATABASE_URL
+
+
+def _recent_failures(ip: str, now: datetime) -> deque[datetime]:
+    bucket = _login_hits[ip]
+    while bucket and now - bucket[0] > _LOGIN_WINDOW:
+        bucket.popleft()
+    return bucket
+
+
+def _rate_limit_login(ip: str | None) -> None:
+    """Refuse sign-in from an address with too many recent failed attempts.
+
+    Only failures count. A whole lab section often signs in from one campus address at the start of
+    class, so counting successful sign-ins would lock out a class. Per-account lockout (5 failures)
+    still guards each account on its own.
+    """
+    if not ip or not _throttle_enabled():
+        return
+    with _login_lock:
+        if len(_recent_failures(ip, datetime.now(timezone.utc))) >= _LOGIN_MAX:
+            raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many sign-in attempts. Try again in a few minutes.")
+
+
+def _record_login_failure(ip: str | None) -> None:
+    if not ip or not _throttle_enabled():
         return
     now = datetime.now(timezone.utc)
     with _login_lock:
-        bucket = _login_hits[ip]
-        while bucket and now - bucket[0] > _LOGIN_WINDOW:
-            bucket.popleft()
-        if len(bucket) >= _LOGIN_MAX:
-            raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many sign-in attempts. Try again in a few minutes.")
-        bucket.append(now)
+        _recent_failures(ip, now).append(now)
 
 
 ACCOUNT_ROLES = ("instructor", "student", "admin", "patient")
@@ -109,6 +128,7 @@ async def login(
         raise HTTPException(status.HTTP_423_LOCKED, "This account is locked. Try again in 15 minutes.")
     user = await authenticate_user(db, email, form.password)
     if user is None:
+        _record_login_failure(_client_ip(request))
         if existing is not None and is_usable(existing):
             existing.failed_login_count = (existing.failed_login_count or 0) + 1
             locked = existing.failed_login_count >= 5
@@ -233,6 +253,13 @@ async def patient_signup(body: PatientSignupIn, request: Request, db: DbSession)
 
 @router.post("/patient-signup-by-email", response_model=Token)
 async def patient_signup_by_email(body: PatientEmailSignupIn, request: Request, db: DbSession):
+    # The system is limited to UTEP-issued accounts. An administrator grants portal
+    # access (POST /users/portal-access); anonymous sign-up could claim a chart by
+    # guessing its portal email.
+    raise HTTPException(
+        status.HTTP_403_FORBIDDEN,
+        "Patient portal accounts are created by an administrator. Ask your instructor for access.",
+    )
     ip = _client_ip(request)
     now = datetime.now(timezone.utc)
     attempts = await db.scalar(
@@ -387,6 +414,9 @@ async def change_password(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Current password is incorrect")
     if body.current_password == body.new_password:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="New password must be different")
+    problem = password_problem(body.new_password, email=user.email)
+    if problem:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=problem)
 
     user.hashed_password = await run_in_threadpool(hash_password, body.new_password)
     user.must_change_password = False

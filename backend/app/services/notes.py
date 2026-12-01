@@ -4,8 +4,8 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.clinical import ClinicalNote, Encounter, NoteAddendum, NoteComment, Patient
-from app.models.user import Discipline, User
+from app.models.clinical import ClinicalNote, CourseMembership, Encounter, NoteAddendum, NoteComment, Patient
+from app.models.user import Discipline, Role, User
 from app.services.access import can, require
 from app.services.audit import log_event
 from app.services.note_prefill import diagnoses_from_patient, prefill_from_patient
@@ -63,7 +63,15 @@ async def create_draft(
         raise HTTPException(status.HTTP_409_CONFLICT, "Edit the case instead of writing a note on the master.")
     if patient.encounter is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "This chart has no encounter to attach a note to.")
-    discipline = await db.scalar(select(Discipline).where(Discipline.code == discipline_code))
+    if role == "student":
+        # A student writes as the discipline on their course seat, not whatever the browser sends.
+        seat = await _student_seat(db, author.id, patient.course_id)
+        if seat is not None and seat.discipline_id is not None:
+            discipline = await db.get(Discipline, seat.discipline_id)
+        else:
+            discipline = await db.scalar(select(Discipline).where(Discipline.code == discipline_code))
+    else:
+        discipline = await db.scalar(select(Discipline).where(Discipline.code == discipline_code))
     if discipline is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Unknown discipline.")
     await assert_usable(db, template_id, patient.course_id)
@@ -133,6 +141,9 @@ async def save_draft(db, note: ClinicalNote, author: User, expected_version: int
     if patch.get("cpt_codes") is not None:
         note.cpt_codes = patch["cpt_codes"]
     if "routed_to_id" in patch and patch["routed_to_id"] is not None:
+        patient = await db.get(Patient, note.patient_id)
+        if patient is None or not await is_course_instructor(db, patch["routed_to_id"], patient.course_id):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Choose an instructor from this course.")
         note.routed_to_id = patch["routed_to_id"]
     note.version += 1
     note.updated_at = utcnow()
@@ -169,8 +180,11 @@ async def sign_note(db, note: ClinicalNote, author: User, expected_version: int,
     if note.body_locked:
         raise HTTPException(status.HTTP_409_CONFLICT, "This note is signed. Add an addendum instead of changing it.")
     _check_version(note, expected_version)
-    if note.mode == "assessment" and note.routed_to_id is None:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Choose an instructor to review this note.")
+    if note.mode == "assessment":
+        if note.routed_to_id is None:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Choose an instructor to review this note.")
+        if not await is_course_instructor(db, note.routed_to_id, course_id):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Choose an instructor from this course.")
     note.status = "pending_review" if note.mode == "assessment" else "signed"
     note.body_locked = True
     note.signed_at = utcnow()
@@ -248,6 +262,8 @@ async def return_note(db, note: ClinicalNote, reviewer: User, role: str, comment
         raise HTTPException(status.HTTP_409_CONFLICT, "Only notes pending review can be returned.")
     now = utcnow()
     note.status = "returned"
+    # Sprint 3, Team 1 Q2: returning a note reopens it so the student can correct it.
+    note.body_locked = False
     note.updated_at = now
     note.version += 1
     body, cipher = seal_text(note, comment.strip())
@@ -321,23 +337,32 @@ async def add_section_comment(
     )
 
 
-async def instructor_edit_note(db, note: ClinicalNote, reviewer: User, role: str, _patch: dict, ip: str | None, course_id) -> None:
-    require(role, "note:cosign", "Your role can't edit a student note.")
+async def add_instructor_correction(
+    db, note: ClinicalNote, reviewer: User, role: str, body: str, ip: str | None, course_id
+) -> None:
+    """Sprint 3, Team 2 Q2 and Q3: an instructor may correct a note, but a signed note's text
+    never changes. The correction is an addendum attributed to the instructor."""
+    require(role, "note:cosign", "Your role can't correct a student note.")
+    if note.status not in {"pending_review", "returned", "cosigned"}:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Correct a note after the student submits it.")
+    text = body.strip()
+    if not text:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Write the correction before saving.")
+    if len(text) > CONTENT_LIMIT:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "That correction is too long.")
+    stored, cipher = seal_text(note, text)
+    now = utcnow()
+    db.add(NoteAddendum(note_id=note.id, author_id=reviewer.id, body=stored, body_cipher=cipher, created_at=now))
+    note.updated_at = now
+    note.version += 1
     await log_event(
         db,
-        action="note.instructor_edit",
+        action="note.instructor_correction",
         entity_type="note",
         entity_id=str(note.id),
         actor_user_id=reviewer.id,
-        result="denied",
         course_id=course_id,
         ip_address=ip,
-        detail="Signed notes stay as written. Corrections are addenda.",
-    )
-    await db.commit()
-    raise HTTPException(
-        status.HTTP_409_CONFLICT,
-        "This note is signed. Add an addendum instead of changing it.",
     )
 
 
@@ -363,9 +388,8 @@ async def add_addendum(db, note: ClinicalNote, author: User, body: str, ip: str 
         raise HTTPException(status.HTTP_409_CONFLICT, "This note is closed. Start a clarification note instead.")
     if note.author_id != author.id:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the author can add an addendum.")
-    revisable = note.status in {"signed", "cosigned"} or (note.status == "returned" and note.body_locked)
-    if not revisable:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Addenda are for signed notes. Edit the draft instead.")
+    if note.status not in {"signed", "cosigned"}:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Addenda are for finished notes. Edit the note instead.")
     text = body.strip()
     if len(text) > CONTENT_LIMIT:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "That addendum is too long.")
@@ -385,6 +409,41 @@ async def add_addendum(db, note: ClinicalNote, author: User, body: str, ip: str 
         actor_user_id=author.id,
         course_id=course_id,
         ip_address=ip,
+    )
+
+
+INSTRUCTOR_SEATS = ("instructor", "course_coordinator")
+
+
+async def is_course_instructor(db: AsyncSession, user_id: uuid.UUID, course_id: uuid.UUID) -> bool:
+    row = await db.scalar(
+        select(CourseMembership.id)
+        .join(Role, Role.id == CourseMembership.role_id)
+        .join(User, User.id == CourseMembership.user_id)
+        .where(
+            CourseMembership.user_id == user_id,
+            CourseMembership.course_id == course_id,
+            CourseMembership.deactivated_at.is_(None),
+            Role.code.in_(INSTRUCTOR_SEATS),
+            User.is_active.is_(True),
+            User.deleted_at.is_(None),
+        )
+        .limit(1)
+    )
+    return row is not None
+
+
+async def _student_seat(db: AsyncSession, user_id: uuid.UUID, course_id: uuid.UUID) -> CourseMembership | None:
+    return await db.scalar(
+        select(CourseMembership)
+        .join(Role, Role.id == CourseMembership.role_id)
+        .where(
+            CourseMembership.user_id == user_id,
+            CourseMembership.course_id == course_id,
+            CourseMembership.deactivated_at.is_(None),
+            Role.code == "student",
+        )
+        .limit(1)
     )
 
 

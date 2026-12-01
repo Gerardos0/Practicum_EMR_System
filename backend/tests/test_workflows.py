@@ -59,7 +59,10 @@ async def test_me_returns_frontend_role_shape(client):
     headers, body = await login(client, "daniel.reyes@miners.utep.edu")
     assert body["mustChangePassword"] is False
     roles = body["user"]["roles"]
-    assert roles == [{"role": "student", "discipline": "pharmacy", "courseIds": roles[0]["courseIds"]}]
+    assert roles == [{
+        "role": "student", "discipline": "pharmacy", "courseIds": roles[0]["courseIds"],
+        "permissions": ["encounter:advance", "note:author", "referral:create"],
+    }]
     me = await client.get("/api/v1/auth/me", headers=headers)
     assert me.status_code == 200
     assert me.json()["fullName"] == "Daniel Reyes"
@@ -85,30 +88,28 @@ async def test_student_cannot_see_or_open_another_students_assigned_chart(client
         viewed = await client.get(f"/api/v1/patients/{sam['id']}{path}", headers=headers, params={"role": "student"})
         assert viewed.status_code == 403, (path, viewed.text)
 
-    edited = await client.post(
-        f"/api/v1/patients/{sam['id']}/allergies",
-        headers=headers,
-        params={"role": "student"},
-        json={"substance": "Peanuts", "category": "food", "reaction": "hives"},
-    )
-    assert edited.status_code == 403
-    assert "assigned" in edited.json()["detail"].lower()
-
-    status_change = await client.patch(
-        f"/api/v1/patients/{sam['id']}/status",
-        headers=headers,
-        params={"role": "student"},
-        json={"encounter": "Roomed"},
-    )
-    assert status_change.status_code == 403
-
-    note = await client.post(
-        f"/api/v1/patients/{sam['id']}/notes",
-        headers=headers,
-        params={"role": "student"},
-        json={"templateId": "pharmacy_mtm", "discipline": "pharmacy"},
-    )
-    assert note.status_code == 403
+    medication_id = sam["medications"][0]["id"]
+    writes = [
+        ("post", "allergies", {"substance": "Peanuts", "category": "food", "reaction": "hives"}),
+        ("post", "vitals", {"label": "BP", "value": "120/80"}),
+        ("post", "lung-sounds", {"location": "RUL", "finding": "clear"}),
+        ("post", "labs", {"name": "BMP", "value": "1", "unit": "x", "referenceRange": "1", "collectedAt": "2026-10-01"}),
+        ("post", "medications", {"name": "Aspirin", "dose": "81 mg", "route": "PO", "frequency": "daily"}),
+        ("post", "medication-orders", {"medicationId": medication_id}),
+        ("patch", "status", {"encounter": "Roomed"}),
+        ("post", "encounters", None),
+        ("post", "notes", {"templateId": "pharmacy_mtm", "discipline": "pharmacy"}),
+        ("post", "referrals", {"toDiscipline": "physical_therapy", "reason": "gait", "urgency": "routine"}),
+        ("post", "visit/review", {"section": "allergies"}),
+        ("post", "therapy", {"kind": "measure", "label": "Pain at rest (NPRS)", "value": "4", "category": "pain"}),
+        ("post", f"medications/{medication_id}/reconcile", {"status": "taking_as_prescribed"}),
+    ]
+    for method, path, body in writes:
+        kwargs = {"headers": headers, "params": {"role": "student"}}
+        if body is not None:
+            kwargs["json"] = body
+        response = await getattr(client, method)(f"/api/v1/patients/{sam['id']}/{path}", **kwargs)
+        assert response.status_code == 403, (path, response.status_code, response.text)
 
 
 @pytest.mark.asyncio

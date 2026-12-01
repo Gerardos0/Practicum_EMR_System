@@ -28,8 +28,8 @@ export default function ChangePasswordPage() {
       setError("Enter your current temporary password.");
       return;
     }
-    if (newPassword.length < 8) {
-      setError("Use at least 8 characters.");
+    if (newPassword.length < 10) {
+      setError("Use at least 10 characters.");
       return;
     }
     if (newPassword !== confirm) {
@@ -122,7 +122,7 @@ export default function ChangePasswordPage() {
               <TextField
                 label="New password" type={showNew ? "text" : "password"} autoComplete="new-password" fullWidth size="medium"
                 value={newPassword} onChange={(e) => setNewPassword(e.target.value)}
-                helperText="At least 8 characters"
+                helperText="At least 10 characters. A short phrase is easier to remember than symbols."
                 slotProps={{ input: { endAdornment: eye(showNew, () => setShowNew((s) => !s), "Show new password", "Hide new password") } }}
               />
               <TextField

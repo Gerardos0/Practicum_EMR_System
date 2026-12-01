@@ -4,6 +4,8 @@ export const utep = {
   navyMid: "#163066",
   orange: "#EE8B3C",
   orangeSoft: "#FDF1E6",
+  /** Orange for text on light surfaces: 5:1 or better on white, page and soft-orange backgrounds (WCAG AA). */
+  orangeText: "#A84E0C",
   ink: "#172033",
   ink2: "#46536A",
   line: "#D6DCE4",

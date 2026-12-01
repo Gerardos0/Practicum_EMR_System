@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import date, datetime, timezone
 from typing import Annotated
 
-from fastapi import APIRouter, Query, Request, status
+from fastapi import APIRouter, HTTPException, Query, Request, status
 
 from app.api.deps import CurrentUser, DbSession
 from app.schemas.clinical import SimLabAssignmentOut, SimLabAssignmentWrite, SimLabRoomOut
-from app.services.access import full_name, memberships_for, require, require_course
+from app.services.access import full_name, memberships_for, require, require_course, require_held_role
 from app.services.audit import log_event
 from app.services import sim_lab as lab
 
@@ -36,6 +36,7 @@ def _room_out(room) -> SimLabRoomOut:
         map_h=room.map_h,
         soft_capacity=lab.soft_capacity(room),
         bed_options=lab.bed_options(room.bed_count),
+        archived_at=room.archived_at,
     )
 
 
@@ -170,3 +171,39 @@ async def clear_assignment(
     )
     await db.commit()
     return _assignment_out(row)
+
+
+# Rooms are shared by every course, so the administrator archives or restores them.
+admin_router = APIRouter(prefix="/sim-lab", tags=["sim-lab"])
+
+
+async def _require_admin(db, user) -> None:
+    rows = await memberships_for(db, user.id)
+    require_held_role(user, "admin", rows)
+    require("admin", "course:manage_status", "Only an administrator manages Sim Center rooms.")
+
+
+@admin_router.get("/rooms", response_model=list[SimLabRoomOut], response_model_exclude_none=True)
+async def all_rooms(db: DbSession, user: CurrentUser):
+    await _require_admin(db, user)
+    return [_room_out(room) for room in await lab.list_rooms(db, include_archived=True)]
+
+
+@admin_router.post("/rooms/{room_id}/{action}", response_model=SimLabRoomOut, response_model_exclude_none=True)
+async def archive_room(room_id: uuid.UUID, action: str, db: DbSession, user: CurrentUser, request: Request):
+    if action not in {"archive", "restore"}:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown action.")
+    await _require_admin(db, user)
+    room = await lab.get_room(db, room_id)
+    room.archived_at = datetime.now(timezone.utc) if action == "archive" else None
+    await log_event(
+        db,
+        action=f"sim_lab.room_{action}",
+        entity_type="sim_lab_room",
+        entity_id=str(room.id),
+        actor_user_id=user.id,
+        ip_address=_ip(request),
+        detail=f"room={room.number}",
+    )
+    await db.commit()
+    return _room_out(room)
