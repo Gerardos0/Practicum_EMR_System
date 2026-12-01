@@ -11,12 +11,18 @@ from tests.test_workflows import course_id, login, patient_by_mrn
 
 
 @pytest.mark.asyncio
-async def test_seeded_demo_patient_cannot_sign_in(client):
+async def test_seeded_demo_patient_can_sign_in_to_the_portal(client):
     response = await client.post(
         "/api/v1/auth/login",
         data={"username": "patient.demo@example.com", "password": "practicum-demo"},
     )
-    assert response.status_code == 403
+    assert response.status_code == 200, response.text
+    token = response.json()
+    assert token["user"]["email"] == "patient.demo@example.com"
+    assert [role["role"] for role in token["user"]["roles"]] == ["patient"]
+    portal = await client.get("/api/v1/portal", headers={"Authorization": f"Bearer {token['access_token']}"})
+    assert portal.status_code == 200, portal.text
+    assert portal.json()["patient"]["mrn"] == "TR-20001"
 
 
 @pytest.mark.asyncio
