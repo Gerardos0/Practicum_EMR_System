@@ -495,7 +495,7 @@ export default function NoteEditorPage() {
               <Divider sx={{ my: 3 }} />
               <Addenda
                 items={note.addenda}
-                onAdd={note.authorId === user.id ? async (body) => hydrate(await addAddendum(note.id, body, activeRole)) : undefined}
+                onAdd={note.authorId === user.id && !patient?.graded ? async (body) => hydrate(await addAddendum(note.id, body, activeRole)) : undefined}
               />
             </>
           )}
@@ -545,7 +545,9 @@ export default function NoteEditorPage() {
             )}
             {!isSimulation && !editable && (
               <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1.5 }}>
-                This note is signed. The original stays as written. Add an addendum to correct it.
+                {patient?.graded
+                  ? "This case is graded, so it's read-only. Your note and your instructor's feedback stay here to read."
+                  : "This note is signed. The original stays as written. Add an addendum to correct it."}
               </Typography>
             )}
             {isAssessment && editable && (

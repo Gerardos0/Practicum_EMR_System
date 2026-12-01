@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Box, Button, LinearProgress, Tab, Tabs, Typography } from "@mui/material";
+import { Alert, Box, Button, LinearProgress, Tab, Tabs, Typography } from "@mui/material";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { getPatient, updatePatientStatus } from "../../api/patients";
 import { recordPresence } from "../../api/chart";
@@ -131,6 +131,16 @@ export default function PatientChartPage() {
           patient={p}
           onEditStatus={can(activeRole, "patient:update_status") ? () => setStatusOpen(true) : undefined}
         />
+      )}
+
+      {p.graded && activeRole === "student" && (
+        <Alert
+          severity="success"
+          sx={{ mt: 2 }}
+          action={<Button color="inherit" size="small" onClick={() => navigate(`/grades/${p.id}`)}>See score and feedback</Button>}
+        >
+          This case is graded, so it's read-only. Everything on the chart and in your note stays open to read.
+        </Alert>
       )}
 
       <Tabs

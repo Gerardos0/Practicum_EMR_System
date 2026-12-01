@@ -236,6 +236,7 @@ class PatientOut(APIModel):
     has_photo: bool = False
     simulation_phase: str | None = None
     viewer_station: str | None = None
+    graded: bool = False
 
 
 class LatestNote(APIModel):
