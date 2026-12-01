@@ -2,10 +2,15 @@ from datetime import datetime, timedelta, timezone
 
 import jwt
 from pwdlib import PasswordHash
+from pwdlib.hashers.argon2 import Argon2Hasher
 
 from app.core.config import settings
 
-password_hash = PasswordHash.recommended()  # Argon2
+# Argon2id with OWASP's first recommended setting: 19 MiB of memory, 2 passes, 1 lane.
+# The library default (64 MiB, 3 passes, 4 lanes) took about 1.3 s per sign-in on the
+# hosted API's shared CPU. Older hashes still verify, and verify_and_update() moves
+# them to this setting at the next sign-in.
+password_hash = PasswordHash((Argon2Hasher(memory_cost=19456, time_cost=2, parallelism=1),))
 
 # Used when a login email doesn't exist, so the response takes the same time
 # either way (doesn't leak which emails are registered).
@@ -18,6 +23,11 @@ def hash_password(password: str) -> str:
 
 def verify_password(password: str, hashed: str) -> bool:
     return password_hash.verify(password, hashed)
+
+
+def verify_and_update(password: str, hashed: str) -> tuple[bool, str | None]:
+    """Check a password. When it matches a hash made with older settings, also return a new hash."""
+    return password_hash.verify_and_update(password, hashed)
 
 
 def create_access_token(
